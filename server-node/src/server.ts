@@ -1,5 +1,6 @@
 import { ServerAnalytics, type AnalyticsOptions } from './analytics.js';
 import { Ads } from './ads.js';
+import { GameBanners } from './gameBanners.js';
 import { ClientAuth } from './clientAuth.js';
 import { Coins } from './coins.js';
 import { ENVIRONMENTS, isEnvironment, resolveApiBase, resolvePayBase, type BazinessEnvironment } from './environment.js';
@@ -55,6 +56,7 @@ export class BazinessServer {
   readonly quests: Quests;
   readonly offers: Offers;
   readonly ads: Ads;
+  readonly gameBanners: GameBanners;
 
   private readonly apiBase: string;
   private readonly payBase: string;
@@ -92,6 +94,7 @@ export class BazinessServer {
     this.quests = new Quests(transport);
     this.offers = new Offers(transport);
     this.ads = new Ads(transport);
+    this.gameBanners = new GameBanners(transport);
     this.payBase = resolvePayBase(options.environment, options.payBaseUrl);
     this.payTransport = new Transport(this.payBase, options.http ?? {}, fetchImpl, logger);
   }

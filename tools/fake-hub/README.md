@@ -27,6 +27,8 @@ Test control (no auth):
 | `POST /__control/suspend` `{ userId }` | the account is blocked |
 | `POST /__control/pay-payment` `{ uid, sku, pname?, status? }` | a Baziness Pay payment: `purchased` (default) or `ready` (the gateway did not report back) |
 | `POST /__control/drop-after-consume` `{ times }` | Pay `consume` calls that consume and then lose their answer |
+| `POST /__control/ad` `{ ad, status?, clientId? }` | the sponsor ad of a game (`null`: none) |
+| `POST /__control/game-banner` `{ banner, status?, clientId? }` | the home banner a game gets for any of its players (`null`: none) |
 | `GET /__control/state` | users, coins, purchases, Pay payments, server and device events, requests |
 
 When the real API changes, change this fake in the same commit as the SDKs.

@@ -23,6 +23,7 @@ public final class BazinessServer {
     private final Quests quests;
     private final Offers offers;
     private final Ads ads;
+    private final GameBanners gameBanners;
     private final String payBase;
     private final Transport payTransport;
 
@@ -43,6 +44,7 @@ public final class BazinessServer {
         this.quests = new Quests(transport);
         this.offers = new Offers(transport);
         this.ads = new Ads(transport);
+        this.gameBanners = new GameBanners(transport);
         String pay = builder.payBaseUrl != null && !builder.payBaseUrl.trim().isEmpty()
                 ? builder.payBaseUrl.trim() : builder.environment.payUrl();
         this.payBase = pay.replaceAll("/+$", "");
@@ -104,6 +106,10 @@ public final class BazinessServer {
 
     public Offers offers() {
         return offers;
+    }
+
+    public GameBanners gameBanners() {
+        return gameBanners;
     }
 
     public Ads ads() {

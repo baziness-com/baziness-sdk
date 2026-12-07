@@ -35,6 +35,8 @@ export interface HubState {
   deviceEvents: unknown[];
   quests: unknown[];
   adEvents: Array<{ adId: number; userId: number; eventType: string; clientId: number }>;
+  gameBannerRequests: Array<{ userId: number; context?: Record<string, unknown>; clientId: number }>;
+  gameBannerEvents: Array<{ gameBannerId: number; userId: number; eventType: string; clientId: number }>;
   payments: Array<{ pname: string; uid: number; sku: string; token: string; status: string }>;
   coins: Record<string, number>;
   requests: Array<{ method: string; path: string }>;

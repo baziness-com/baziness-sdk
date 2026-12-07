@@ -6,6 +6,11 @@ The project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **Server SDKs (Java, Node, .NET): game home banner.** `gameBanners` asks Baziness for the banner beside
+  the store on the game's home for one player (`POST content/get-game-banner` with the Baziness user id and
+  a `context` of strings, numbers or booleans the admin panel's conditions read) and reports `seen` and `click`
+  (`POST content/game-banner-event`). A `game_offer` names another Baziness game with its store links; a
+  `campaign` carries its address. No banner is null (204). Tracking is not replayed after an uncertain outcome.
 - **Docs: the currency is called BaziCoin.** READMEs, package descriptions and doc comments say
   BaziCoin where they said Gita coin; Gita coin, GitaCoin and KarizmaCoin are older names of the same
   currency. No API or behaviour changes.

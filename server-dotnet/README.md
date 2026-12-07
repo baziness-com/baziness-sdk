@@ -129,3 +129,30 @@ Server-only calls use the SDK's shared client authentication at `/content/get-ad
 count a view; caching is up to the game. Retain the full `long` ad id for tracking. Do not retry
 tracking in your own loop: events are not idempotent, and the SDK does not replay a timeout,
 HTTP 500 or 504. Handle failures independently of gameplay.
+
+## Game home banner
+
+```csharp
+var banner = await baziness.GameBanners.GetAsync(bazinessUserId,
+    new Dictionary<string, object?> { ["level"] = 7, ["purchases"] = 2 });   // null for no banner
+if (banner != null)
+{
+    // Send banner.ImageUrl, Title, ButtonText and banner.Target or banner.CampaignUrl to your client.
+    await baziness.GameBanners.SeenAsync(banner.Id, bazinessUserId);           // once when shown
+    await baziness.GameBanners.ClickAsync(banner.Id, bazinessUserId);          // when tapped
+}
+```
+
+The banner beside the Baziness store on your game's home. Ask for it each time the home opens:
+Baziness picks it for this player from the games of their Baziness account, the daily and total
+caps per player and the conditions set in the admin panel for your game. `context` carries the
+values those conditions read, such as `level` or `purchases` (strings, numbers or booleans, at most
+50 keys). A `game_offer` sends the player to another Baziness game (`target`: its client id, slug,
+web address and store links); a `campaign` opens `campaignUrl`. No banner (204) means the store
+banner takes the whole row.
+
+Use the **Baziness user id**, not your game's player id. Fetching does not count a view: report
+`seen` once when the banner is shown (the caps count it) and `click` when the player taps it. Retain
+the full `long` id. Do not retry tracking in your own loop: events are not idempotent, and the SDK
+does not replay a timeout, HTTP 500 or 504. The calls go to `/content/get-game-banner` and
+`/content/game-banner-event` with the SDK's shared client authentication.

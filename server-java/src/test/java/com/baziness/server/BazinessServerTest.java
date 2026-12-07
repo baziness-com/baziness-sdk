@@ -172,6 +172,49 @@ public final class BazinessServerTest {
                 try { baziness.ads().get(); check(false, "malformed ad must fail"); }
                 catch (BazinessException e) { equal(e.operation(), "getAd"); }
             });
+            test("game banners send the player and context and track without replaying failures", () -> {
+                BazinessServer baziness = sdk();
+                long userId = baziness.players().signIn(new SignInRequest("banner-user", "Android", "Direct")).userId;
+                check(baziness.gameBanners().get(userId) == null, "204 means no banner");
+                control("game-banner", "{\"banner\":{\"id\":4294967297,\"kind\":\"game_offer\",\"imageUrl\":\"https://example.test/ludo.png\",\"title\":\"Play Ludo\",\"buttonText\":\"Play\",\"campaignUrl\":null,"
+                        + "\"target\":{\"clientId\":6,\"slug\":\"ludo\",\"webUrl\":null,\"links\":[{\"id\":3,\"type\":\"CafeBazaar\",\"url\":\"https://cafebazaar.ir/app/ludo\",\"trackerUrl\":null,\"sourceBasedUrls\":null,\"coinReward\":20}]}}}");
+                Map<String, Object> context = new LinkedHashMap<String, Object>();
+                context.put("level", 7);
+                context.put("vip", true);
+                context.put("league", "gold");
+                GameBanners.GameBanner banner = baziness.gameBanners().get(userId, context);
+                equal(banner.id, 4294967297L);
+                equal(banner.kind, GameBanners.GAME_OFFER);
+                equal(banner.target.clientId, 6L);
+                equal(banner.target.links.size(), 1);
+                equal(banner.target.links.get(0).coinReward, 20);
+                List<?> asked = (List<?>) Json.object(control("state", null)).get("gameBannerRequests");
+                Map<String, Object> request = Json.object(asked.get(asked.size() - 1));
+                equal(Json.number(request, "userId"), userId);
+                equal(Json.number(Json.object(request.get("context")), "level"), 7L);
+                equal(Json.string(Json.object(request.get("context")), "league"), "gold");
+                try { sdk(13, "fake-client-secret-13").gameBanners().get(userId); check(false, "a player of another game must fail"); }
+                catch (BazinessException e) { equal(e.status(), 403); }
+                baziness.gameBanners().seen(banner.id, userId);
+                baziness.gameBanners().click(banner.id, userId);
+                List<?> events = (List<?>) Json.object(control("state", null)).get("gameBannerEvents");
+                equal(events.size(), 2);
+                equal(Json.number(Json.object(events.get(0)), "gameBannerId"), banner.id);
+                equal(Json.string(Json.object(events.get(0)), "eventType"), "seen");
+                equal(Json.string(Json.object(events.get(1)), "eventType"), "click");
+                control("fail", "{\"path\":\"/api/content/game-banner-event\",\"status\":500,\"times\":1}");
+                try { baziness.gameBanners().seen(banner.id, userId); check(false, "500 must fail"); }
+                catch (BazinessException e) { equal(e.status(), 500); }
+                try { baziness.gameBanners().click(banner.id, 0); check(false, "invalid user must fail"); }
+                catch (IllegalArgumentException expected) { equal(requests("/api/content/game-banner-event"), 3); }
+                control("game-banner", "{\"banner\":{\"id\":5,\"kind\":\"campaign\",\"imageUrl\":\"https://example.test/c.png\",\"title\":\"Autumn\",\"buttonText\":\"Open\",\"campaignUrl\":\"https://baziness.com/autumn\"}}");
+                GameBanners.GameBanner campaign = baziness.gameBanners().get(userId);
+                equal(campaign.kind, GameBanners.CAMPAIGN);
+                check(campaign.target == null, "a campaign has no target game");
+                control("game-banner", "{\"banner\":{\"id\":6,\"kind\":\"game_offer\",\"imageUrl\":\"x\",\"title\":\"x\",\"buttonText\":\"x\"}}");
+                try { baziness.gameBanners().get(userId); check(false, "a game offer without a target must fail"); }
+                catch (BazinessException e) { equal(e.operation(), "getGameBanner"); }
+            });
             test("reads a player's campaign, matching a pending install by its fingerprint", () -> {
                 BazinessServer baziness = sdk();
                 long userId = baziness.players().signIn(new SignInRequest("fp", "Android", "Direct")).userId;
