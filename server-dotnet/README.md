@@ -137,7 +137,7 @@ var banner = await baziness.GameBanners.GetAsync(bazinessUserId,
     new Dictionary<string, object?> { ["level"] = 7, ["purchases"] = 2 });   // null for no banner
 if (banner != null)
 {
-    // Send banner.ImageUrl, Title, ButtonText and banner.Target or banner.CampaignUrl to your client.
+    // Send banner.Action, IconUrl, Text, Url, Color and banner.Target to your client.
     await baziness.GameBanners.SeenAsync(banner.Id, bazinessUserId);           // once when shown
     await baziness.GameBanners.ClickAsync(banner.Id, bazinessUserId);          // when tapped
 }
@@ -147,9 +147,10 @@ The banner beside the Baziness store on your game's home. Ask for it each time t
 Baziness picks it for this player from the games of their Baziness account, the daily and total
 caps per player and the conditions set in the admin panel for your game. `context` carries the
 values those conditions read, such as `level` or `purchases` (strings, numbers or booleans, at most
-50 keys). A `game_offer` sends the player to another Baziness game (`target`: its client id, slug,
-web address and store links); a `campaign` opens `campaignUrl`. No banner (204) means the store
-banner takes the whole row.
+50 keys). Every banner has an icon, a text, an optional background color (`#RRGGBB` or
+`#RRGGBBAA`) and an `action`: `open_game` sends the player to another Baziness game (`target`:
+its client id, slug, web address and store links; `url` is that game's web address when it has one)
+and `open_url` opens `url`. No banner (204) means the store banner takes the whole row.
 
 Use the **Baziness user id**, not your game's player id. Fetching does not count a view: report
 `seen` once when the banner is shown (the caps count it) and `click` when the player taps it. Retain

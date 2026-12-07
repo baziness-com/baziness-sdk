@@ -520,7 +520,7 @@ describe('game banners', () => {
     const { userId } = await baziness.players.signIn(device);
     assert.equal(await baziness.gameBanners.get(userId), null);
     const banner = {
-      id: 4294967297, kind: 'game_offer' as const, imageUrl: 'https://example.test/ludo.png', title: 'Play Ludo', buttonText: 'Play', campaignUrl: null,
+      id: 4294967297, action: 'open_game' as const, iconUrl: 'https://example.test/ludo.png', text: 'Play Ludo', url: 'https://ludo.example.test', color: '#FF8800',
       target: { clientId: 6, slug: 'ludo', webUrl: null, links: [{ id: 3, type: 'CafeBazaar', url: 'https://cafebazaar.ir/app/ludo', trackerUrl: null, sourceBasedUrls: null, coinReward: 20 }] },
     };
     await control(hub, 'game-banner', { banner });
@@ -539,10 +539,10 @@ describe('game banners', () => {
     await assert.rejects(baziness.gameBanners.click(banner.id, 0), TypeError);
     await assert.rejects(baziness.gameBanners.get(0), TypeError);
     assert.equal((await state()).requests.filter(r => r.path === '/api/content/game-banner-event').length, 3);
-    const campaign = { id: 5, kind: 'campaign' as const, imageUrl: 'https://example.test/c.png', title: 'Autumn', buttonText: 'Open', campaignUrl: 'https://baziness.com/autumn', target: null };
+    const campaign = { id: 5, action: 'open_url' as const, iconUrl: 'https://example.test/c.png', text: 'Autumn', url: 'https://baziness.com/autumn', color: null, target: null };
     await control(hub, 'game-banner', { banner: campaign });
     assert.deepEqual(await baziness.gameBanners.get(userId), campaign);
-    await control(hub, 'game-banner', { banner: { id: 6, kind: 'game_offer', imageUrl: 'x', title: 'x', buttonText: 'x' } });
+    await control(hub, 'game-banner', { banner: { id: 6, action: 'open_game', iconUrl: 'x', text: 'x' } });
     await assert.rejects(baziness.gameBanners.get(userId), (e: unknown) => e instanceof BazinessError && e.operation === 'getGameBanner');
   });
 });

@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 public final class GameBanners {
-    public static final String GAME_OFFER = "game_offer";
-    public static final String CAMPAIGN = "campaign";
+    public static final String OPEN_GAME = "open_game";
+    public static final String OPEN_URL = "open_url";
 
     private final Transport transport;
 
@@ -60,36 +60,36 @@ public final class GameBanners {
 
     public static final class GameBanner {
         public final long id;
-        public final String kind;
-        public final String imageUrl;
-        public final String title;
-        public final String buttonText;
-        public final String campaignUrl;
+        public final String action;
+        public final String iconUrl;
+        public final String text;
+        public final String url;
+        public final String color;
         public final Target target;
 
-        private GameBanner(long id, String kind, String imageUrl, String title, String buttonText, String campaignUrl, Target target) {
+        private GameBanner(long id, String action, String iconUrl, String text, String url, String color, Target target) {
             this.id = id;
-            this.kind = kind;
-            this.imageUrl = imageUrl;
-            this.title = title;
-            this.buttonText = buttonText;
-            this.campaignUrl = campaignUrl;
+            this.action = action;
+            this.iconUrl = iconUrl;
+            this.text = text;
+            this.url = url;
+            this.color = color;
             this.target = target;
         }
 
         static GameBanner from(Map<String, Object> value) {
             long id = Json.number(value, "id");
-            String kind = text(value, "kind");
-            String imageUrl = text(value, "imageUrl");
-            String title = text(value, "title");
-            String buttonText = text(value, "buttonText");
-            String campaignUrl = text(value, "campaignUrl");
+            String action = text(value, "action");
+            String iconUrl = text(value, "iconUrl");
+            String bannerText = text(value, "text");
+            String url = text(value, "url");
+            String color = text(value, "color");
             Target target = value.get("target") instanceof Map ? Target.from(Json.object(value.get("target"))) : null;
-            if (id <= 0 || imageUrl == null || title == null || buttonText == null) return null;
-            if (CAMPAIGN.equals(kind) && (campaignUrl == null || campaignUrl.trim().isEmpty())) return null;
-            if (GAME_OFFER.equals(kind) && target == null) return null;
-            if (!CAMPAIGN.equals(kind) && !GAME_OFFER.equals(kind)) return null;
-            return new GameBanner(id, kind, imageUrl, title, buttonText, campaignUrl, target);
+            if (id <= 0 || iconUrl == null || bannerText == null) return null;
+            if (OPEN_URL.equals(action) && (url == null || url.trim().isEmpty())) return null;
+            if (OPEN_GAME.equals(action) && target == null) return null;
+            if (!OPEN_URL.equals(action) && !OPEN_GAME.equals(action)) return null;
+            return new GameBanner(id, action, iconUrl, bannerText, url, color, target);
         }
     }
 

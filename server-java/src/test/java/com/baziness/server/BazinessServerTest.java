@@ -176,7 +176,7 @@ public final class BazinessServerTest {
                 BazinessServer baziness = sdk();
                 long userId = baziness.players().signIn(new SignInRequest("banner-user", "Android", "Direct")).userId;
                 check(baziness.gameBanners().get(userId) == null, "204 means no banner");
-                control("game-banner", "{\"banner\":{\"id\":4294967297,\"kind\":\"game_offer\",\"imageUrl\":\"https://example.test/ludo.png\",\"title\":\"Play Ludo\",\"buttonText\":\"Play\",\"campaignUrl\":null,"
+                control("game-banner", "{\"banner\":{\"id\":4294967297,\"action\":\"open_game\",\"iconUrl\":\"https://example.test/ludo.png\",\"text\":\"Play Ludo\",\"url\":\"https://ludo.example.test\",\"color\":\"#FF8800\","
                         + "\"target\":{\"clientId\":6,\"slug\":\"ludo\",\"webUrl\":null,\"links\":[{\"id\":3,\"type\":\"CafeBazaar\",\"url\":\"https://cafebazaar.ir/app/ludo\",\"trackerUrl\":null,\"sourceBasedUrls\":null,\"coinReward\":20}]}}}");
                 Map<String, Object> context = new LinkedHashMap<String, Object>();
                 context.put("level", 7);
@@ -184,7 +184,10 @@ public final class BazinessServerTest {
                 context.put("league", "gold");
                 GameBanners.GameBanner banner = baziness.gameBanners().get(userId, context);
                 equal(banner.id, 4294967297L);
-                equal(banner.kind, GameBanners.GAME_OFFER);
+                equal(banner.action, GameBanners.OPEN_GAME);
+                equal(banner.iconUrl, "https://example.test/ludo.png");
+                equal(banner.text, "Play Ludo");
+                equal(banner.color, "#FF8800");
                 equal(banner.target.clientId, 6L);
                 equal(banner.target.links.size(), 1);
                 equal(banner.target.links.get(0).coinReward, 20);
@@ -207,11 +210,13 @@ public final class BazinessServerTest {
                 catch (BazinessException e) { equal(e.status(), 500); }
                 try { baziness.gameBanners().click(banner.id, 0); check(false, "invalid user must fail"); }
                 catch (IllegalArgumentException expected) { equal(requests("/api/content/game-banner-event"), 3); }
-                control("game-banner", "{\"banner\":{\"id\":5,\"kind\":\"campaign\",\"imageUrl\":\"https://example.test/c.png\",\"title\":\"Autumn\",\"buttonText\":\"Open\",\"campaignUrl\":\"https://baziness.com/autumn\"}}");
+                control("game-banner", "{\"banner\":{\"id\":5,\"action\":\"open_url\",\"iconUrl\":\"https://example.test/c.png\",\"text\":\"Autumn\",\"url\":\"https://baziness.com/autumn\"}}");
                 GameBanners.GameBanner campaign = baziness.gameBanners().get(userId);
-                equal(campaign.kind, GameBanners.CAMPAIGN);
+                equal(campaign.action, GameBanners.OPEN_URL);
+                equal(campaign.url, "https://baziness.com/autumn");
+                check(campaign.color == null, "color is optional");
                 check(campaign.target == null, "a campaign has no target game");
-                control("game-banner", "{\"banner\":{\"id\":6,\"kind\":\"game_offer\",\"imageUrl\":\"x\",\"title\":\"x\",\"buttonText\":\"x\"}}");
+                control("game-banner", "{\"banner\":{\"id\":6,\"action\":\"open_game\",\"iconUrl\":\"x\",\"text\":\"x\"}}");
                 try { baziness.gameBanners().get(userId); check(false, "a game offer without a target must fail"); }
                 catch (BazinessException e) { equal(e.operation(), "getGameBanner"); }
             });

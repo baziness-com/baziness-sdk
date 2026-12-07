@@ -2,10 +2,10 @@ using System.Text.Json;
 
 namespace Baziness.Server;
 
-public static class GameBannerKinds
+public static class GameBannerActions
 {
-    public const string GameOffer = "game_offer";
-    public const string Campaign = "campaign";
+    public const string OpenGame = "open_game";
+    public const string OpenUrl = "open_url";
 }
 
 public sealed record GameBannerLink(long Id, string Type, string Url, string? TrackerUrl, JsonElement? SourceBasedUrls, int? CoinReward);
@@ -14,11 +14,11 @@ public sealed record GameBannerTarget(long ClientId, string? Slug, string? WebUr
 
 public sealed record GameBanner(
     long Id,
-    string Kind,
-    string ImageUrl,
-    string Title,
-    string ButtonText,
-    string? CampaignUrl,
+    string Action,
+    string IconUrl,
+    string Text,
+    string? Url,
+    string? Color,
     GameBannerTarget? Target);
 
 public sealed class GameBanners
@@ -69,11 +69,11 @@ public sealed class GameBanners
     }
 
     private static bool IsValid(GameBanner banner) =>
-        banner.Id > 0 && banner.ImageUrl != null && banner.Title != null && banner.ButtonText != null &&
-        banner.Kind switch
+        banner.Id > 0 && banner.IconUrl != null && banner.Text != null &&
+        banner.Action switch
         {
-            GameBannerKinds.Campaign => !string.IsNullOrWhiteSpace(banner.CampaignUrl),
-            GameBannerKinds.GameOffer => banner.Target is { ClientId: > 0 },
+            GameBannerActions.OpenUrl => !string.IsNullOrWhiteSpace(banner.Url),
+            GameBannerActions.OpenGame => banner.Target is { ClientId: > 0 },
             _ => false
         };
 }

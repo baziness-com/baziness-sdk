@@ -1,7 +1,7 @@
 import { BazinessError } from './errors.js';
 import type { Transport } from './http.js';
 
-export type GameBannerKind = 'game_offer' | 'campaign';
+export type GameBannerAction = 'open_game' | 'open_url';
 
 export type GameBannerContext = Record<string, string | number | boolean>;
 
@@ -23,11 +23,11 @@ export interface GameBannerTarget {
 
 export interface GameBanner {
   id: number;
-  kind: GameBannerKind;
-  imageUrl: string;
-  title: string;
-  buttonText: string;
-  campaignUrl: string | null;
+  action: GameBannerAction;
+  iconUrl: string;
+  text: string;
+  url: string | null;
+  color: string | null;
   target: GameBannerTarget | null;
 }
 
@@ -69,16 +69,16 @@ export class GameBanners {
 }
 
 function toBanner(value: Record<string, unknown>): GameBanner | null {
-  const imageUrl = text(value.imageUrl);
-  const title = text(value.title);
-  const buttonText = text(value.buttonText);
-  const campaignUrl = text(value.campaignUrl);
+  const iconUrl = text(value.iconUrl);
+  const bannerText = text(value.text);
+  const url = text(value.url);
+  const color = text(value.color);
   const target = toTarget(value.target);
-  if (!isId(value.id) || imageUrl == null || title == null || buttonText == null) return null;
-  if (value.kind === 'campaign' && !campaignUrl?.trim()) return null;
-  if (value.kind === 'game_offer' && !target) return null;
-  if (value.kind !== 'campaign' && value.kind !== 'game_offer') return null;
-  return { id: value.id, kind: value.kind, imageUrl, title, buttonText, campaignUrl, target };
+  if (!isId(value.id) || iconUrl == null || bannerText == null) return null;
+  if (value.action === 'open_url' && !url?.trim()) return null;
+  if (value.action === 'open_game' && !target) return null;
+  if (value.action !== 'open_url' && value.action !== 'open_game') return null;
+  return { id: value.id, action: value.action, iconUrl, text: bannerText, url, color, target };
 }
 
 function toTarget(value: unknown): GameBannerTarget | null {
