@@ -108,7 +108,9 @@ values those conditions read, such as `level` or `purchases` (strings, numbers o
 50 keys). Every banner has an icon, a text, an optional background color (`#RRGGBB` or
 `#RRGGBBAA`) and an `action`: `open_game` sends the player to another Baziness game (`target`:
 its client id, slug, web address and store links; `url` is that game's web address when it has one)
-and `open_url` opens `url`. No banner (204) means the store banner takes the whole row.
+and `open_url` opens `url`. A player who installed your game from CafeBazaar or Myket only gets
+the offered game's link in that store (as `url` and the only entry of `target.links`), and no offer
+for a game that is not there. No banner (204) means the store banner takes the whole row.
 
 Use the **Baziness user id**, not your game's player id. Fetching does not count a view: report
 `seen` once when the banner is shown (the caps count it) and `click` when the player taps it. Retain
