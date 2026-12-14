@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Baziness
@@ -26,6 +27,20 @@ namespace Baziness
     {
         /// <summary>Appear now, loading. <paramref name="onClosed"/> runs if the player closes it before the page opens.</summary>
         void ShowLoading(Action onClosed);
+    }
+
+    /// <summary>
+    /// A page view that can load its page again (a retry button). A page's link code works once, and a page that
+    /// seemed not to load may have used it, so ask <see cref="FreshUrl"/> for a new address every time: with the
+    /// old one the page no longer knows the player.
+    /// </summary>
+    public interface IRetryPageView : IPageView
+    {
+        /// <summary>
+        /// The open page's address with a new link code from your server; throws when there is none (no network).
+        /// <see cref="BazinessSdk.OpenPage"/> sets it before <see cref="IPageView.Open"/>.
+        /// </summary>
+        Func<Task<string>> FreshUrl { set; }
     }
 
     /// <summary>

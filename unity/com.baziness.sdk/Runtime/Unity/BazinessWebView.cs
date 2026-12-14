@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Globalization;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -62,7 +63,7 @@ namespace Baziness
     /// starts the web view while your server makes the link code. Works on Android, iOS and macOS (the editor
     /// too); elsewhere the SDK opens pages in the system browser (<see cref="IsSupported"/>).
     /// </summary>
-    public sealed class BazinessWebView : MonoBehaviour, IInstantPageView
+    public sealed class BazinessWebView : MonoBehaviour, IInstantPageView, IRetryPageView
     {
         private const string SpritesPath = "BazinessWebView/";
         // What the handle strip in the page sends, never passed on to the SDK as a page message.
@@ -152,6 +153,7 @@ namespace Baziness
 
         public string SdkType => "unity";
         public bool IsOpen => webView != null;
+        public Func<Task<string>> FreshUrl { private get; set; }
 
         /// <summary>The bundled web view works here; elsewhere pages open in the system browser.</summary>
         public static bool IsSupported
@@ -226,13 +228,57 @@ namespace Baziness
 
         private void Load()
         {
+            Wait();
+            webView.LoadURL(pageUrl);
+        }
+
+        private void Wait()
+        {
             failed = false;
             loaded = false;
             loadingSince = Time.unscaledTime;
             spinner.gameObject.SetActive(true);
             retryButton.SetActive(false);
             closeButton.SetActive(false);
-            webView.LoadURL(pageUrl);
+        }
+
+        /// <summary>The retry button: the page again, with a new link code (the last one may be used already).</summary>
+        private async void Retry()
+        {
+            if (webView == null || closing || !pageRequested || !failed)
+                return;
+            if (FreshUrl == null)
+            {
+                Load();
+                return;
+            }
+
+            var view = webView;
+            Wait();
+            // Until the new address is here, what the last one still does (it may load after all) is not the page.
+            pageRequested = false;
+            string url = null;
+            string error = null;
+            try
+            {
+                url = await FreshUrl();
+            }
+            catch (Exception e)
+            {
+                error = e.Message;
+            }
+            // The player closed it (or another page opened) while the code was on its way. Unity holds a destroyed
+            // web view equal to null, so comparing it with the old one is not enough.
+            if (webView == null || webView != view || closing)
+                return;
+            pageRequested = true;
+            if (error != null)
+            {
+                Fail("no new link code: " + error);
+                return;
+            }
+            pageUrl = url;
+            Load();
         }
 
         private WebViewObject CreateWebView()
@@ -326,11 +372,7 @@ namespace Baziness
 
             var retry = NewImage("RetryButton", sheet, style.retryIcon ? style.retryIcon : RetrySprite(), style.spinnerColor);
             retry.rectTransform.sizeDelta = Vector2.one * style.retryButtonSize;
-            retry.gameObject.AddComponent<Button>().onClick.AddListener(() =>
-            {
-                if (webView != null && !closing && pageRequested)
-                    Load();
-            });
+            retry.gameObject.AddComponent<Button>().onClick.AddListener(Retry);
             retryButton = retry.gameObject;
             retryButton.SetActive(false);
         }

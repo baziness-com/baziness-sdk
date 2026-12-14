@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.0] - 2026-12-14
+
+- **The retry button opens the page with a new link code**: it loaded the old address again, whose code the
+  slow first load had often used already. The page then no longer knew the player, and a sign-in on it gave
+  the game the token of the person's Baziness app user instead of its own player's. A page view of your own
+  that can load again gets a new address from `IRetryPageView.FreshUrl`.
+
 ## [2.6.0] - 2026-11-15
 
 - **A campaign link code reported after the first session reaches Baziness**: `SetInstallReferrer`,

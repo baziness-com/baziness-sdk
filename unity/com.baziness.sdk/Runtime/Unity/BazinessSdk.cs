@@ -264,11 +264,10 @@ namespace Baziness
                 PageShown(page);
             }
 
-            string linkCode;
+            string url;
             try
             {
-                await sessions.Get();
-                linkCode = await options.Backend.LinkCode();
+                url = await FreshPageUrl(page, query);
             }
             catch (Exception)
             {
@@ -282,8 +281,19 @@ namespace Baziness
             // The player closed it (or another page opened) while the code was on its way.
             if (attempt != pageAttempt || openPage != page || (instant != null && !instant.IsOpen)) return;
 
+            if (options.PageView is IRetryPageView retry) retry.FreshUrl = () => FreshPageUrl(page, query);
+            options.PageView.Open(url, raw => _ = OnPageMessage(raw), OnPageClosed);
+            if (instant == null) PageShown(page);
+        }
+
+        /// <summary>The page's address with a new link code from your server: a code works once.</summary>
+        private static async Task<string> FreshPageUrl(BazinessPage page, Dictionary<string, string> query)
+        {
+            await sessions.Get();
+            var linkCode = await options.Backend.LinkCode();
+
             var safeArea = Screen.safeArea;
-            var url = PageUrl.Build(new PageUrlInput
+            return PageUrl.Build(new PageUrlInput
             {
                 PagesBase = pagesBase,
                 Page = page,
@@ -298,8 +308,6 @@ namespace Baziness
                 BottomInset = PageUrl.InsetPercent(safeArea.yMin, Screen.height),
                 Query = query
             });
-            options.PageView.Open(url, raw => _ = OnPageMessage(raw), OnPageClosed);
-            if (instant == null) PageShown(page);
         }
 
         private static void PageShown(BazinessPage page)

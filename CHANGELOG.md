@@ -6,9 +6,15 @@ The project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-14
+
 - **Docs: the currency is called BaziCoin.** READMEs, package descriptions and doc comments say
   BaziCoin where they said Gita coin; Gita coin, GitaCoin and KarizmaCoin are older names of the same
   currency. No API or behaviour changes.
+- **Unity: the retry button opens the page with a new link code.** It loaded the old address again, whose code
+  the slow first load had often used already: the page no longer knew the player, and a sign-in on it gave the
+  game another Baziness user's token. New `IRetryPageView` (`FreshUrl`) for page views of your own.
+- No change in the other SDKs: the web SDK has no retry button.
 
 ## [2.6.0] - 2026-11-15
 
