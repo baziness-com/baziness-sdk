@@ -108,7 +108,9 @@ if (banner != null) {
 
 The banner beside the Baziness store on your game's home. Ask for it each time the home opens:
 Baziness picks it for this player from the games of their Baziness account, the daily and total
-caps per player and the conditions set in the admin panel for your game. `context` carries the
+caps per player and the conditions set in the admin panel for your game. A player without a
+Baziness account (no phone number linked yet) only gets banners the panel shows to players without
+an account, and segment targeting never applies to them. `context` carries the
 values those conditions read, such as `level` or `purchases` (strings, numbers or booleans, at most
 50 keys). Every banner has an icon, a text, an optional background color (`#RRGGBB` or
 `#RRGGBBAA`) and an `action`: `open_game` sends the player to another Baziness game (`target`:

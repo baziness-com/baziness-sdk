@@ -11,7 +11,8 @@ The project follows [Semantic Versioning](https://semver.org/).
   a `context` of strings, numbers or booleans the admin panel's conditions read) and reports `seen` and `click`
   (`POST content/game-banner-event`). A banner carries `iconUrl`, `text`, an optional `color` and an
   `action`: `open_game` names another Baziness game with its store links, `open_url` carries the `url` to open.
-  No banner is null (204). Tracking is not replayed after an uncertain outcome.
+  No banner is null (204). Tracking is not replayed after an uncertain outcome. Players without a Baziness
+  account only get banners the admin panel shows to players without an account.
 - **Docs: the currency is called BaziCoin.** READMEs, package descriptions and doc comments say
   BaziCoin where they said Gita coin; Gita coin, GitaCoin and KarizmaCoin are older names of the same
   currency. No API or behaviour changes.
