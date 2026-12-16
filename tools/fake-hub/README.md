@@ -25,7 +25,7 @@ Test control (no auth):
 | `POST /__control/link-code` `{ userId }` | a link code, as the Baziness app makes when it opens a game |
 | `POST /__control/phone-login` `{ userId }` | the player signs in with a phone |
 | `POST /__control/suspend` `{ userId }` | the account is blocked |
-| `POST /__control/pay-payment` `{ uid, sku, pname?, status? }` | a Baziness Pay payment: `purchased` (default) or `ready` (the gateway did not report back) |
+| `POST /__control/pay-payment` `{ uid, sku, pname?, status?, amount?, originalAmount? }` | a Baziness Pay payment: `purchased` (default) or `ready` (the gateway did not report back); `amount` is what the player paid (49000), `originalAmount` the price before a discount code (`amount`) |
 | `POST /__control/drop-after-consume` `{ times }` | Pay `consume` calls that consume and then lose their answer |
 | `POST /__control/ad` `{ ad, status?, clientId? }` | the sponsor ad of a game (`null`: none) |
 | `POST /__control/game-banner` `{ banner, status?, clientId? }` | the home banner a game gets for any of its players (`null`: none) |

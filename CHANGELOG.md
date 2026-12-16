@@ -6,6 +6,17 @@ The project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-16
+
+- **Server SDKs (Java, Node, .NET): what the player paid for a Baziness Pay checkout with a discount code.**
+  `pay.consumePayment` (`ConsumePaymentAsync`) consumes like `consume` and answers with the consumed payment:
+  `amount` is what the player paid after the discount code (a 100,000 Toman package with a 20% code is
+  80,000), beside `originalAmount`, `discountAmount`, the token and the gateway. Report `amount` with
+  `purchases.record` instead of the package's price. It is 0 when a code covered the whole price, and absent
+  when the consume's answer was lost and the retry found it already consumed. Null when there was nothing to
+  consume. `consume` still answers true or false. Needs Baziness Pay's `consume` answering with the payment.
+- No change in the web and Unity SDKs: they share one version.
+
 ## [2.8.0] - 2026-12-16
 
 - **Server SDKs (Java, Node, .NET): game home banner.** `gameBanners` asks Baziness for the banner beside

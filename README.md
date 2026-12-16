@@ -50,8 +50,9 @@ This document explains how the SDKs fit together and how maintainers test and re
   the device's fingerprint to a recent campaign link click (`matchType: 'probabilistic'`).
 - **Baziness Pay** (the web checkout): the device SDKs open the checkout page with the player's token
   and, when the player taps "Complete purchase", find the paid payment; the server SDKs verify its token
-  and consume it after the game granted it, then report it like any purchase (`baziness_pay`): Baziness
-  counts what game servers report.
+  and consume it after the game granted it, then report it like any purchase (`baziness_pay`) with the
+  amount the consume answered: what the player paid after a discount code. Baziness counts what game
+  servers report.
 - **One account across games**: pages are opened with one-time link codes; opening another game
   from a page hands over a link code, and the next game's `players.signIn({ linkCode })` joins the
   same Baziness person.
@@ -92,7 +93,7 @@ See [RELEASING.md](RELEASING.md) for registry bootstrap, signing, and the automa
 | `baziness-sdk-java-<version>.jar` | GitHub Releases | bump `SDK_VERSION` in `BazinessServer.java`; CI builds the dependency-free Java 8 JAR |
 | `baziness-sdk-dotnet-<version>.nupkg` | GitHub Releases | NuGet package built by CI |
 | `baziness-sdk-unity-<version>.tgz` | GitHub Releases | Unity package archive built by CI |
-| `com.baziness.sdk` | GitHub tag | use `https://github.com/baziness-com/baziness-sdk.git?path=/unity/com.baziness.sdk#v2.8.0` |
+| `com.baziness.sdk` | GitHub tag | use `https://github.com/baziness-com/baziness-sdk.git?path=/unity/com.baziness.sdk#v2.9.0` |
 
 Keep all the version declarations equal. `./scripts/check-versions.mjs` verifies them locally and in CI.
 

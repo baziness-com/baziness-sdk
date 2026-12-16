@@ -313,6 +313,28 @@ public final class BazinessServerTest {
                 check(!pay.consume(7, "gems_100"), "nothing left to consume");
                 check(!pay.verify(7, "gems_100", token), "consumed");
             });
+            test("Baziness Pay: consumes a discounted payment and answers with what the player paid", () -> {
+                Pay pay = sdk().pay("com.example.game");
+                String token = Json.string(Json.object(control("pay-payment",
+                        "{\"uid\":7,\"sku\":\"gems_100\",\"originalAmount\":100000,\"amount\":80000}")), "token");
+                Pay.ConsumedPayment consumed = pay.consumePayment(7, "gems_100");
+                equal(consumed.playerId, 7L);
+                equal(consumed.sku, "gems_100");
+                equal(consumed.amount, 80000L);
+                equal(consumed.originalAmount, 100000L);
+                equal(consumed.discountAmount, 20000L);
+                equal(consumed.token, token);
+                check(consumed.transactionId != null, "a transaction id");
+                equal(consumed.packageTitle, "Package gems_100");
+                equal(consumed.gateway, "zarinpal");
+                check(pay.consumePayment(7, "gems_100") == null, "nothing left to consume");
+
+                control("pay-payment", "{\"uid\":7,\"sku\":\"gems_200\"}");
+                control("drop-after-consume", "{\"times\":1}");
+                Pay.ConsumedPayment lost = pay.consumePayment(7, "gems_200");
+                equal(lost.sku, "gems_200");
+                check(lost.amount == null, "consumed though the answer was lost, amount unknown");
+            });
             test("Baziness Pay: the bank checks a payment it did not report back; a lost consume answer still counts", () -> {
                 Pay pay = sdk().pay("com.example.game");
                 String token = Json.string(Json.object(control("pay-payment",

@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.9.0] - 2026-12-16
+
+- No change in the Unity SDK: the server SDKs answer what the player paid for a discounted Baziness Pay
+  checkout (`consumePayment`), and all SDKs share one version.
+
 ## [2.8.0] - 2026-12-16
 
 - No change in the Unity SDK: the server SDKs added game home banners, and all SDKs share one version.

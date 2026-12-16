@@ -12,7 +12,7 @@ import java.util.Map;
  * </pre>
  */
 public final class BazinessServer {
-    public static final String SDK_VERSION = "2.8.0";
+    public static final String SDK_VERSION = "2.9.0";
 
     private final Environment environment;
     private final String apiBase;

@@ -5,12 +5,12 @@ Yatzy's, and any other JVM server. Same API and behaviour as `@baziness/server`.
 
 ## Install
 
-Download `baziness-sdk-java-2.8.0.jar` from the
-[v2.8.0 GitHub release](https://github.com/baziness-com/baziness-sdk/releases/tag/v2.8.0) and add
+Download `baziness-sdk-java-2.9.0.jar` from the
+[v2.9.0 GitHub release](https://github.com/baziness-com/baziness-sdk/releases/tag/v2.9.0) and add
 it to your server's classpath. The JAR has no runtime dependencies and targets Java 8.
 
 ```bash
-javac -cp baziness-sdk-java-2.8.0.jar YourGameServer.java
+javac -cp baziness-sdk-java-2.9.0.jar YourGameServer.java
 ```
 
 ## Quick start
@@ -58,17 +58,22 @@ paid payment and sends its token to your server:
 Pay pay = baziness.pay("com.example.game");          // your app in Baziness Pay (Pay's pname)
 if (pay.verify(playerId, sku, token)) {              // your player id; the token must be this payment's
     grantOnce(playerId, sku, token);                 // your own grant, once per token
-    pay.consume(playerId, sku);                      // the player can buy it again
+    Pay.ConsumedPayment consumed = pay.consumePayment(playerId, sku); // the player can buy it again
+    // consumed.amount: what the player paid, after any discount code
 }
 Pay.Payment payment = pay.find(playerId, sku);       // or null: complete it without a device token
 ```
 
 Report each payment you granted like any other purchase: `purchases().record` with gateway
 `baziness_pay` and the payment's token as the order id (provider: `payment.gateway`, when you have it).
+Report `consumed.amount` as its amount: what the player paid after a discount code (a 100,000 Toman
+package with a 20% code is 80,000), with `originalAmount` and `discountAmount` beside it. A code that
+covered the whole price leaves 0: no revenue to report. `amount` is null only when the consume's answer
+was lost (or Pay is older): fall back to the package's price. `consume` still answers just true or false.
 `BAZINESS_PAY_BASE_URL` (or `Builder.payBaseUrl`) overrides the environment's Pay address.
 
 ```bash
-./build.sh           # javac --release 8 → out/baziness-server-2.8.0.jar, then 18 tests (needs Node for the fake platform)
+./build.sh           # javac --release 8 → out/baziness-server-2.9.0.jar, then 21 tests (needs Node for the fake platform)
 ```
 
 ## Sponsor ads

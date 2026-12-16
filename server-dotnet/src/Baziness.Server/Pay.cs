@@ -23,14 +23,43 @@ public sealed record BazinessPayment(
     string? SubmittedAt);
 
 /// <summary>
+/// The payment <see cref="Pay.ConsumePaymentAsync"/> marked as delivered, with what the player paid for it. Report
+/// <see cref="Amount"/> with <see cref="Purchases.RecordAsync"/>: it is the price after the player's discount code, so
+/// a 100,000 Toman package bought with a 20% code is 80,000.
+/// </summary>
+/// <param name="PlayerId">Your player id (Pay's <c>uid</c>).</param>
+/// <param name="Sku">The package.</param>
+/// <param name="Amount">
+/// What the player paid, in Toman, after any discount code. 0 when a code covered the whole price (no revenue to
+/// report). Null when Pay consumed it on an attempt whose answer was lost, or when Pay is older than this.
+/// </param>
+/// <param name="OriginalAmount">The package's price before the discount code, in Toman.</param>
+/// <param name="DiscountAmount">What the discount code took off, in Toman: 0 without one.</param>
+/// <param name="Token">The payment's token: the order id to report it with.</param>
+/// <param name="TransactionId">Pay's transaction id.</param>
+/// <param name="PackageTitle">The package's title in Pay.</param>
+/// <param name="Gateway">The bank gateway behind the checkout (<c>zarinpal</c>, <c>tara</c>, <c>snappPay</c>, ...).</param>
+public sealed record BazinessConsumedPayment(
+    long PlayerId,
+    string Sku,
+    decimal? Amount,
+    decimal? OriginalAmount,
+    decimal? DiscountAmount,
+    string? Token,
+    string? TransactionId,
+    string? PackageTitle,
+    string? Gateway);
+
+/// <summary>
 /// Baziness Pay: the web checkout (<c>pay.baziness.com</c>) for packages registered in Pay under your app's package
 /// name. Report each payment you granted like any other: <see cref="Purchases.RecordAsync"/> with gateway
 /// <see cref="PaymentGateway.BazinessPay"/> and the payment's token as the order id.
 /// <para>
 /// The flow: the device opens the checkout page, the player pays and comes back to the game, taps "Complete
 /// purchase", the device finds the payment and sends its token to your server. Your server checks it with
-/// <see cref="VerifyAsync"/>, grants the package once per token, then calls <see cref="ConsumeAsync"/> so the player
-/// can buy the same package again.
+/// <see cref="VerifyAsync"/>, grants the package once per token, then calls <see cref="ConsumePaymentAsync"/> so the
+/// player can buy the same package again, and reports what the player paid: with a discount code that is less than
+/// the package's price.
 /// </para>
 /// </summary>
 public sealed class Pay
@@ -91,21 +120,32 @@ public sealed class Pay
 
     /// <summary>
     /// Marks the paid payment of this package as delivered, so the player can buy it again. Call it after your grant
-    /// is saved. False when there was nothing to consume (already consumed).
+    /// is saved. False when there was nothing to consume (already consumed). To report what the player paid after a
+    /// discount code, use <see cref="ConsumePaymentAsync"/>.
     /// </summary>
-    public async Task<bool> ConsumeAsync(long playerId, string sku, CancellationToken cancellationToken = default)
+    public async Task<bool> ConsumeAsync(long playerId, string sku, CancellationToken cancellationToken = default) =>
+        await ConsumePaymentAsync(playerId, sku, cancellationToken).ConfigureAwait(false) != null;
+
+    /// <summary>
+    /// <see cref="ConsumeAsync"/>, answering with the payment it consumed and what the player paid for it after any
+    /// discount code (<see cref="BazinessConsumedPayment.Amount"/>): the revenue to report with
+    /// <see cref="Purchases.RecordAsync"/>. Null when there was nothing to consume (already consumed). When an attempt
+    /// was consumed but its answer lost, the payment has no amount.
+    /// </summary>
+    public async Task<BazinessConsumedPayment?> ConsumePaymentAsync(long playerId, string sku, CancellationToken cancellationToken = default)
     {
         var outcome = new RequestOutcome();
         var answer = await CallAsync("payConsume", "/consume", new { uid = playerId, sku, pname = PackageName }, outcome, cancellationToken)
             .ConfigureAwait(false);
         if (answer.Success)
-            return true;
+            return new BazinessConsumedPayment(answer.Uid ?? playerId, answer.Sku ?? sku, answer.Amount, answer.OriginalAmount,
+                answer.DiscountAmount, answer.Token, answer.TransactionId, answer.PackageTitle, answer.Gateway);
 
         // An attempt reached Pay without an answer and the retry found nothing left: the first one consumed it.
         if (answer.Error == NotValid && outcome.ResentAfterUnknownOutcome)
-            return true;
+            return new BazinessConsumedPayment(playerId, sku, null, null, null, null, null, null, null);
 
-        return NotValidOrThrow(answer, "payConsume", false);
+        return NotValidOrThrow<BazinessConsumedPayment?>(answer, "payConsume", null);
     }
 
     private async Task<PayAnswer> CallAsync(string operation, string path, object body, RequestOutcome? outcome, CancellationToken cancellationToken)
@@ -150,6 +190,8 @@ public sealed class Pay
         public string? Token { get; private init; }
         public string? TransactionId { get; private init; }
         public decimal? Amount { get; private init; }
+        public decimal? OriginalAmount { get; private init; }
+        public decimal? DiscountAmount { get; private init; }
         public string? PackageTitle { get; private init; }
         public string? Gateway { get; private init; }
         public string? SubmittedAt { get; private init; }
@@ -172,12 +214,17 @@ public sealed class Pay
                 Sku = Text(root, "sku"),
                 Token = Text(root, "token"),
                 TransactionId = Text(root, "transactionId"),
-                Amount = decimal.TryParse(Text(root, "amount"), CultureInfo.InvariantCulture, out var amount) ? amount : null,
+                Amount = Number(root, "amount"),
+                OriginalAmount = Number(root, "originalAmount"),
+                DiscountAmount = Number(root, "discountAmount"),
                 PackageTitle = Text(root, "packageTitle"),
                 Gateway = Text(root, "gateway"),
                 SubmittedAt = Text(root, "submittedAt")
             };
         }
+
+        private static decimal? Number(JsonElement root, string name) =>
+            decimal.TryParse(Text(root, name), CultureInfo.InvariantCulture, out var value) ? value : null;
 
         /// <summary>Pay's fields as text, whichever JSON type it sent them in.</summary>
         private static string? Text(JsonElement root, string name)

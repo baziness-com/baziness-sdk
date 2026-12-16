@@ -11,13 +11,18 @@ import java.util.Map;
  * <p>The flow: the device opens the checkout page (device SDK {@code OpenCheckout}), the player pays and
  * comes back to the game, taps "Complete purchase", the device finds the payment and sends its token to
  * your server. Your server checks it with {@link #verify}, grants the package once per token, then calls
- * {@link #consume} so the player can buy the same package again.
+ * {@link #consumePayment} so the player can buy the same package again, and reports what the player paid:
+ * with a discount code that is less than the package's price.
  *
  * <pre>
  * Pay pay = baziness.pay("com.example.game");
  * if (pay.verify(playerId, sku, token)) {
  *     grantOnce(playerId, sku, token); // your own idempotent grant, keyed by the token
- *     pay.consume(playerId, sku);
+ *     Pay.ConsumedPayment consumed = pay.consumePayment(playerId, sku);
+ *     long amount = consumed != null &amp;&amp; consumed.amount != null ? consumed.amount : packagePrice; // after the discount code
+ *     if (amount &gt; 0) {
+ *         // report it: purchases().record with this amount, gateway baziness_pay and the token as the order id
+ *     }
  * }
  * </pre>
  */
@@ -50,6 +55,46 @@ public final class Pay {
             this.packageTitle = packageTitle;
             this.gateway = gateway;
             this.submittedAt = submittedAt;
+        }
+    }
+
+    /**
+     * The payment {@link #consumePayment} marked as delivered, with what the player paid for it. Report
+     * {@link #amount} with {@code purchases().record}: it is the price after the player's discount code, so a
+     * 100,000 Toman package bought with a 20% code is 80,000.
+     */
+    public static final class ConsumedPayment {
+        /** Your player id (Pay's {@code uid}). */
+        public final long playerId;
+        public final String sku;
+        /**
+         * What the player paid, in Toman, after any discount code. 0 when a code covered the whole price (no
+         * revenue to report). Null when Pay consumed it on an attempt whose answer was lost, or when Pay is
+         * older than this.
+         */
+        public final Long amount;
+        /** The package's price before the discount code, in Toman. */
+        public final Long originalAmount;
+        /** What the discount code took off, in Toman: 0 without one. */
+        public final Long discountAmount;
+        /** The payment's token: the order id to report it with. */
+        public final String token;
+        public final String transactionId;
+        public final String packageTitle;
+        /** The bank gateway behind the checkout ({@code zarinpal}, {@code tara}, {@code snappPay}, …). */
+        public final String gateway;
+
+        ConsumedPayment(long playerId, String sku, Long amount, Long originalAmount, Long discountAmount,
+                String token, String transactionId, String packageTitle, String gateway) {
+            this.playerId = playerId;
+            this.sku = sku;
+            this.amount = amount;
+            this.originalAmount = originalAmount;
+            this.discountAmount = discountAmount;
+            this.token = token;
+            this.transactionId = transactionId;
+            this.packageTitle = packageTitle;
+            this.gateway = gateway;
         }
     }
 
@@ -115,20 +160,41 @@ public final class Pay {
 
     /**
      * Marks the paid payment of this package as delivered, so the player can buy it again. Call it after
-     * your grant is saved. False when there was nothing to consume (already consumed).
+     * your grant is saved. False when there was nothing to consume (already consumed). To report what the
+     * player paid after a discount code, use {@link #consumePayment}.
      */
     public boolean consume(long playerId, String sku) {
+        return consumePayment(playerId, sku) != null;
+    }
+
+    /**
+     * {@link #consume}, answering with the payment it consumed and what the player paid for it after any
+     * discount code ({@link ConsumedPayment#amount}): the revenue to report with {@code purchases().record}.
+     * Null when there was nothing to consume (already consumed). When an attempt was consumed but its answer
+     * lost, the payment has no amount.
+     */
+    public ConsumedPayment consumePayment(long playerId, String sku) {
         Transport.Call call = new Transport.Call("payConsume", "POST", "/consume", body(playerId, sku, null), false, true);
         Map<String, Object> answer = call(call);
         if (Json.bool(answer, "success")) {
-            return true;
+            String answeredSku = Json.string(answer, "sku");
+            return new ConsumedPayment(answer.get("uid") instanceof Number ? Json.number(answer, "uid") : playerId,
+                    answeredSku != null ? answeredSku : sku, optionalNumber(answer, "amount"),
+                    optionalNumber(answer, "originalAmount"), optionalNumber(answer, "discountAmount"),
+                    Json.string(answer, "token"), Json.string(answer, "transactionId"),
+                    Json.string(answer, "packageTitle"), Json.string(answer, "gateway"));
         }
         // An attempt reached Pay without an answer and the retry found nothing left: the first one consumed it.
         if (NOT_VALID.equals(Json.string(answer, "error")) && call.resentAfterUnknownOutcome) {
-            return true;
+            return new ConsumedPayment(playerId, sku, null, null, null, null, null, null, null);
         }
         notValidOrThrow(answer, "payConsume");
-        return false;
+        return null;
+    }
+
+    /** A number Pay may leave out: null when absent, unlike {@code Json.number}'s 0. */
+    private static Long optionalNumber(Map<String, Object> answer, String key) {
+        return answer.get(key) instanceof Number ? Long.valueOf(Json.number(answer, key)) : null;
     }
 
     private Map<String, Object> body(long playerId, String sku, String token) {
