@@ -438,6 +438,26 @@ describe('baziness pay', () => {
     assert.equal(await pay.verify(7, 'gems_100', token), false, 'consumed');
   });
 
+  it('consumes a discounted payment and answers with what the player paid', async () => {
+    const pay = sdk(hub).baziness.pay('com.example.game');
+    const { token } = await paid(7, 'gems_100', { originalAmount: 100000, amount: 80000 });
+    const consumed = await pay.consumePayment(7, 'gems_100');
+    assert.deepEqual(consumed, {
+      playerId: 7,
+      sku: 'gems_100',
+      amount: 80000,
+      originalAmount: 100000,
+      discountAmount: 20000,
+      token,
+      transactionId: consumed?.transactionId,
+      packageTitle: 'Package gems_100',
+      gateway: 'zarinpal',
+    });
+    assert.ok(consumed?.transactionId);
+    assert.equal((await state()).payments[0]?.status, 'consumed');
+    assert.equal(await pay.consumePayment(7, 'gems_100'), null, 'nothing left to consume');
+  });
+
   it('refuses another token while a payment is paid, though Pay alone would accept it', async () => {
     const pay = sdk(hub).baziness.pay('com.example.game');
     await paid(7, 'gems_100');
@@ -460,6 +480,10 @@ describe('baziness pay', () => {
     await control(hub, 'drop-after-consume', { times: 1 });
     assert.equal(await pay.consume(7, 'gems_100'), true);
     assert.equal((await state()).payments[0]?.status, 'consumed');
+
+    await paid(7, 'gems_200');
+    await control(hub, 'drop-after-consume', { times: 1 });
+    assert.deepEqual(await pay.consumePayment(7, 'gems_200'), { playerId: 7, sku: 'gems_200' }, 'consumed, amount unknown');
   });
 
   it('throws for an app Pay does not know, and needs a package name', async () => {

@@ -50,8 +50,9 @@ This document explains how the SDKs fit together and how maintainers test and re
   the device's fingerprint to a recent campaign link click (`matchType: 'probabilistic'`).
 - **Baziness Pay** (the web checkout): the device SDKs open the checkout page with the player's token
   and, when the player taps "Complete purchase", find the paid payment; the server SDKs verify its token
-  and consume it after the game granted it, then report it like any purchase (`baziness_pay`): Baziness
-  counts what game servers report.
+  and consume it after the game granted it, then report it like any purchase (`baziness_pay`) with the
+  amount the consume answered: what the player paid after a discount code. Baziness counts what game
+  servers report.
 - **One account across games**: pages are opened with one-time link codes; opening another game
   from a page hands over a link code, and the next game's `players.signIn({ linkCode })` joins the
   same Baziness person.

@@ -90,14 +90,18 @@ var pay = baziness.Pay("com.example.game");             // your app in Baziness 
 if (await pay.VerifyAsync(playerId, sku, token))        // your player id; the token must be this payment's
 {
     await GrantOnce(playerId, sku, token);              // your own grant, once per token
-    await pay.ConsumeAsync(playerId, sku);              // the player can buy it again
+    var consumed = await pay.ConsumePaymentAsync(playerId, sku); // the player can buy it again
+    // consumed.Amount: what the player paid, after any discount code
 }
 var payment = await pay.FindAsync(playerId, sku);       // or null: complete it without a device token
 ```
 
 Report each payment you granted like any other purchase: `Purchases.RecordAsync` with gateway
 `PaymentGateway.BazinessPay` and the payment's token as the order id (provider: `payment.Gateway`, when you
-have it). `BAZINESS_PAY_BASE_URL` (or `BazinessServerOptions.PayBaseUrl`) overrides the environment's Pay
+have it). Report `consumed.Amount` as its amount: what the player paid after a discount code (a 100,000 Toman
+package with a 20% code is 80,000), with `OriginalAmount` and `DiscountAmount` beside it. A code that covered
+the whole price leaves 0: no revenue to report. `Amount` is null only when the consume's answer was lost (or
+Pay is older): fall back to the package's price. `ConsumeAsync` still answers just true or false. `BAZINESS_PAY_BASE_URL` (or `BazinessServerOptions.PayBaseUrl`) overrides the environment's Pay
 address.
 
 ## Errors

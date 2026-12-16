@@ -61,13 +61,18 @@ paid payment and sends its token to your server:
 const pay = baziness.pay('com.example.game');       // your app in Baziness Pay (Pay's pname)
 if (await pay.verify(playerId, sku, token)) {        // your player id; the token must be this payment's
   await grantOnce(playerId, sku, token);             // your own grant, once per token
-  await pay.consume(playerId, sku);                  // the player can buy it again
+  const consumed = await pay.consumePayment(playerId, sku); // the player can buy it again
+  // consumed.amount: what the player paid, after any discount code
 }
 const payment = await pay.find(playerId, sku);       // or null: complete it without a device token
 ```
 
 Report each payment you granted like any other purchase: `purchases.record` with gateway `baziness_pay`
-and the payment's token as the order id (provider: `payment.gateway`, when you have it). `BAZINESS_PAY_BASE_URL`
+and the payment's token as the order id (provider: `payment.gateway`, when you have it). Report
+`consumed.amount` as its amount: what the player paid after a discount code (a 100,000 Toman package
+with a 20% code is 80,000), with `originalAmount` and `discountAmount` beside it. A code that covered the
+whole price leaves 0: no revenue to report. `amount` is absent only when the consume's answer was lost
+(or Pay is older): fall back to the package's price. `pay.consume` still answers just true or false. `BAZINESS_PAY_BASE_URL`
 (or `payBaseUrl`) overrides the environment's Pay address.
 
 `npm test` runs 43 tests against the shared fake platform in `../tools/fake-hub`.

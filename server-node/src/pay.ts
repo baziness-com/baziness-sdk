@@ -17,6 +17,32 @@ export interface BazinessPayment {
   submittedAt?: string;
 }
 
+/**
+ * The payment {@link Pay.consumePayment} marked as delivered, with what the player paid for it. Report
+ * `amount` with `purchases.record`: it is the price after the player's discount code, so a 100,000 Toman
+ * package bought with a 20% code is 80,000.
+ */
+export interface BazinessConsumedPayment {
+  /** Your player id (Pay's `uid`). */
+  playerId: number;
+  sku: string;
+  /**
+   * What the player paid, in Toman, after any discount code. 0 when a code covered the whole price (no revenue
+   * to report). Absent when Pay consumed it on an attempt whose answer was lost, or when Pay is older than this.
+   */
+  amount?: number;
+  /** The package's price before the discount code, in Toman. */
+  originalAmount?: number;
+  /** What the discount code took off, in Toman: 0 without one. */
+  discountAmount?: number;
+  /** The payment's token: the order id to report it with. */
+  token?: string;
+  transactionId?: string;
+  packageTitle?: string;
+  /** The bank gateway behind the checkout (`zarinpal`, `tara`, `snappPay`, …). */
+  gateway?: string;
+}
+
 /** Baziness Pay's answers: HTTP 200 with `success`, plus the payment or an `error` code. */
 interface WirePayAnswer {
   success?: boolean;
@@ -26,6 +52,8 @@ interface WirePayAnswer {
   token?: string;
   transactionId?: string;
   amount?: number;
+  originalAmount?: number;
+  discountAmount?: number;
   packageTitle?: string;
   gateway?: string;
   submittedAt?: string;
@@ -42,13 +70,18 @@ const NOT_VALID = 'payment_is_not_valid';
  * The flow: the device opens the checkout page (device SDK `openCheckout`), the player pays and comes
  * back to the game, taps "Complete purchase", the device finds the payment (`findPayment`) and sends its
  * token to your server. Your server checks it with {@link verify}, grants the package once per token,
- * then calls {@link consume} so the player can buy the same package again.
+ * then calls {@link consumePayment} so the player can buy the same package again, and reports what the
+ * player paid: with a discount code that is less than the package's price.
  *
  * ```ts
  * const pay = baziness.pay('com.example.game');
  * if (await pay.verify(playerId, sku, token)) {
  *   await grantOnce(playerId, sku, token); // your own idempotent grant, keyed by the token
- *   await pay.consume(playerId, sku);
+ *   const consumed = await pay.consumePayment(playerId, sku);
+ *   const amount = consumed?.amount ?? packagePrice; // after the discount code
+ *   if (amount > 0) {
+ *     await baziness.purchases.record({ userId, amount, gateway: 'baziness_pay', provider: consumed?.gateway, orderId: token, sku });
+ *   }
  * }
  * ```
  */
@@ -97,15 +130,37 @@ export class Pay {
 
   /**
    * Marks the paid payment of this package as delivered, so the player can buy it again. Call it after
-   * your grant is saved. False when there was nothing to consume (already consumed).
+   * your grant is saved. False when there was nothing to consume (already consumed). To report what the
+   * player paid after a discount code, use {@link consumePayment}.
    */
   async consume(playerId: number, sku: string): Promise<boolean> {
+    return (await this.consumePayment(playerId, sku)) !== null;
+  }
+
+  /**
+   * {@link consume}, answering with the payment it consumed and what the player paid for it after any
+   * discount code (`amount`): the revenue to report with `purchases.record`. Null when there was nothing to
+   * consume (already consumed). When an attempt was consumed but its answer lost, the payment has no `amount`.
+   */
+  async consumePayment(playerId: number, sku: string): Promise<BazinessConsumedPayment | null> {
     const outcome = { resentAfterUnknownOutcome: false };
     const answer = await this.call('payConsume', '/consume', { uid: playerId, sku, pname: this.packageName }, outcome);
-    if (answer.success === true) return true;
+    if (answer.success === true) {
+      return {
+        playerId: Number(answer.uid ?? playerId),
+        sku: answer.sku ?? sku,
+        amount: answer.amount,
+        originalAmount: answer.originalAmount,
+        discountAmount: answer.discountAmount,
+        token: answer.token,
+        transactionId: answer.transactionId,
+        packageTitle: answer.packageTitle,
+        gateway: answer.gateway,
+      };
+    }
     // An attempt reached Pay without an answer and the retry found nothing left: the first one consumed it.
-    if (answer.error === NOT_VALID && outcome.resentAfterUnknownOutcome) return true;
-    return notValidOrThrow(answer, 'payConsume', false);
+    if (answer.error === NOT_VALID && outcome.resentAfterUnknownOutcome) return { playerId, sku };
+    return notValidOrThrow(answer, 'payConsume', null);
   }
 
   private async call(

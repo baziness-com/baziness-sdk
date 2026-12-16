@@ -815,6 +815,29 @@ public class ServerTests(FakeHub hub) : IClassFixture<FakeHub>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Consumes_a_discounted_payment_and_answers_with_what_the_player_paid()
+    {
+        var pay = hub.Sdk().Pay("com.example.game");
+        var paid = await hub.Control("pay-payment", new { uid = 7, sku = "gems_100", originalAmount = 100000, amount = 80000 });
+        var token = paid.GetProperty("token").GetString();
+
+        var consumed = await pay.ConsumePaymentAsync(7, "gems_100");
+
+        Assert.NotNull(consumed);
+        Assert.Equal(7, consumed.PlayerId);
+        Assert.Equal("gems_100", consumed.Sku);
+        Assert.Equal(80000m, consumed.Amount);
+        Assert.Equal(100000m, consumed.OriginalAmount);
+        Assert.Equal(20000m, consumed.DiscountAmount);
+        Assert.Equal(token, consumed.Token);
+        Assert.False(string.IsNullOrEmpty(consumed.TransactionId));
+        Assert.Equal("Package gems_100", consumed.PackageTitle);
+        Assert.Equal("zarinpal", consumed.Gateway);
+        Assert.Equal("consumed", (await hub.State()).GetProperty("payments")[0].GetProperty("status").GetString());
+        Assert.Null(await pay.ConsumePaymentAsync(7, "gems_100")); // nothing left to consume
+    }
+
+    [Fact]
     public async Task Refuses_another_token_while_a_payment_is_paid_though_Pay_alone_would_accept_it()
     {
         var pay = hub.Sdk().Pay("com.example.game");
@@ -845,6 +868,11 @@ public class ServerTests(FakeHub hub) : IClassFixture<FakeHub>, IAsyncLifetime
 
         Assert.True(await pay.ConsumeAsync(7, "gems_100"));
         Assert.Equal("consumed", (await hub.State()).GetProperty("payments")[0].GetProperty("status").GetString());
+
+        await Paid(7, "gems_200");
+        await hub.Control("drop-after-consume", new { times = 1 });
+        var consumed = await pay.ConsumePaymentAsync(7, "gems_200");
+        Assert.Equal(new BazinessConsumedPayment(7, "gems_200", null, null, null, null, null, null, null), consumed); // amount unknown
     }
 
     [Fact]

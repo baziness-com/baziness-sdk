@@ -56,7 +56,7 @@ function freshState() {
     referralRewards: new Map(), // userId → collectable referral rewards
     clicks: [], // campaign link clicks: { clickId, linkCode, utmSource, utmMedium, utmCampaign, ip, takenBy }
     fingerprints: [], // { userId, via, ip, userAgent, deviceModel, osVersion } each campaign lookup saw
-    payments: [], // Baziness Pay: { pname, uid, sku, token, status: ready|purchased|consumed, amount, transactionId }
+    payments: [], // Baziness Pay: { pname, uid, sku, token, status: ready|purchased|consumed, amount, originalAmount, discountAmount, transactionId }
     dropAfterConsume: 0, // pay consume calls that consume and then lose their answer
     failures: [], // { path, status, times, error }
     requests: [], // { method, path }
@@ -258,13 +258,18 @@ async function handle(req, res) {
   }
   if (path === '/__control/pay-payment') {
     // A player paid on the checkout page (status `purchased`), or left it at the gateway (`ready`).
+    // `amount` is what the player paid; `originalAmount` the package price before a discount code.
+    const amount = body.amount ?? 49000;
+    const originalAmount = body.originalAmount ?? amount;
     const payment = {
       pname: body.pname ?? 'com.example.game',
       uid: Number(body.uid),
       sku: body.sku,
       token: body.token ?? token('A'),
       status: body.status ?? 'purchased',
-      amount: body.amount ?? 49000,
+      amount,
+      originalAmount,
+      discountAmount: originalAmount - amount,
       transactionId: token('tx'),
     };
     state.payments.push(payment);
@@ -560,7 +565,19 @@ function pay(path, body, req, res) {
       state.dropAfterConsume--;
       return req.socket.destroy();
     }
-    return sendJson(res, 200, { success: true });
+    // Like Pay: the consumed payment, with what the player paid after a discount code.
+    return sendJson(res, 200, {
+      uid: purchased.uid,
+      sku: purchased.sku,
+      token: purchased.token,
+      transactionId: purchased.transactionId,
+      amount: purchased.amount,
+      originalAmount: purchased.originalAmount,
+      discountAmount: purchased.discountAmount,
+      packageTitle: `Package ${purchased.sku}`,
+      gateway: 'zarinpal',
+      success: true,
+    });
   }
   return fail(res, 404, 'not found');
 }
