@@ -14,6 +14,8 @@ The project follows [Semantic Versioning](https://semver.org/).
   when the consume's answer was lost and the retry found it already consumed. Null when there was nothing to
   consume. `consume` still answers true or false. Needs Baziness Pay's `consume` answering with the payment.
 
+## [2.8.0] - 2026-12-16
+
 - **Server SDKs (Java, Node, .NET): game home banner.** `gameBanners` asks Baziness for the banner beside
   the store on the game's home for one player (`POST content/get-game-banner` with the Baziness user id and
   a `context` of strings, numbers or booleans the admin panel's conditions read) and reports `seen` and `click`
@@ -21,6 +23,7 @@ The project follows [Semantic Versioning](https://semver.org/).
   `action`: `open_game` names another Baziness game with its store links, `open_url` carries the `url` to open.
   No banner is null (204). Tracking is not replayed after an uncertain outcome. Players without a Baziness
   account only get banners the admin panel shows to players without an account.
+- No change in the web and Unity SDKs: they share one version.
 
 ## [2.7.0] - 2026-12-14
 

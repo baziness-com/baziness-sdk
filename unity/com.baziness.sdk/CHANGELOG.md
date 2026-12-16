@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.8.0] - 2026-12-16
+
+- No change in the Unity SDK: the server SDKs added game home banners, and all SDKs share one version.
+
 ## [2.7.0] - 2026-12-14
 
 - **The retry button opens the page with a new link code**: it loaded the old address again, whose code the
