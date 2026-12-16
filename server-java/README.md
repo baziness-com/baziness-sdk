@@ -91,3 +91,37 @@ is up to the game. Retain the full `long` ad id for tracking. Events are not ide
 not be retried in your own loop: the SDK does not replay a timeout, HTTP 500 or 504. Ads and
 tracking use `/content/get-ad` and `/content/ad-event`, not the advertising analytics API.
 Calls block; fetch on a worker and report events in the background so ads cannot stall gameplay.
+
+## Game home banner
+
+```java
+Map<String, Object> context = new HashMap<String, Object>();
+context.put("level", 7);
+context.put("purchases", 2);
+GameBanners.GameBanner banner = baziness.gameBanners().get(bazinessUserId, context); // null for no banner
+if (banner != null) {
+    // Send banner.action, iconUrl, text, url, color and banner.target to your game client.
+    baziness.gameBanners().seen(banner.id, bazinessUserId); // once when shown
+    baziness.gameBanners().click(banner.id, bazinessUserId); // when tapped
+}
+```
+
+The banner beside the Baziness store on your game's home. Ask for it each time the home opens:
+Baziness picks it for this player from the games of their Baziness account, the daily and total
+caps per player and the conditions set in the admin panel for your game. A player without a
+Baziness account (no phone number linked yet) only gets banners the panel shows to players without
+an account, and segment targeting never applies to them. `context` carries the
+values those conditions read, such as `level` or `purchases` (strings, numbers or booleans, at most
+50 keys). Every banner has an icon, a text, an optional background color (`#RRGGBB` or
+`#RRGGBBAA`) and an `action`: `open_game` sends the player to another Baziness game (`target`:
+its client id, slug, web address and store links; `url` is that game's web address when it has one)
+and `open_url` opens `url`. A player who installed your game from CafeBazaar or Myket only gets
+the offered game's link in that store (as `url` and the only entry of `target.links`), and no offer
+for a game that is not there. No banner (204) means the store banner takes the whole row.
+
+Use the **Baziness user id**, not your game's player id. Fetching does not count a view: report
+`seen` once when the banner is shown (the caps count it) and `click` when the player taps it. Retain
+the full `long` id. Do not retry tracking in your own loop: events are not idempotent, and the SDK
+does not replay a timeout, HTTP 500 or 504. The calls go to `/content/get-game-banner` and
+`/content/game-banner-event` with the SDK's shared client authentication.
+Calls block; fetch on a worker so the banner cannot stall the home screen.

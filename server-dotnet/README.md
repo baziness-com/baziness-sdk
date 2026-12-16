@@ -129,3 +129,35 @@ Server-only calls use the SDK's shared client authentication at `/content/get-ad
 count a view; caching is up to the game. Retain the full `long` ad id for tracking. Do not retry
 tracking in your own loop: events are not idempotent, and the SDK does not replay a timeout,
 HTTP 500 or 504. Handle failures independently of gameplay.
+
+## Game home banner
+
+```csharp
+var banner = await baziness.GameBanners.GetAsync(bazinessUserId,
+    new Dictionary<string, object?> { ["level"] = 7, ["purchases"] = 2 });   // null for no banner
+if (banner != null)
+{
+    // Send banner.Action, IconUrl, Text, Url, Color and banner.Target to your client.
+    await baziness.GameBanners.SeenAsync(banner.Id, bazinessUserId);           // once when shown
+    await baziness.GameBanners.ClickAsync(banner.Id, bazinessUserId);          // when tapped
+}
+```
+
+The banner beside the Baziness store on your game's home. Ask for it each time the home opens:
+Baziness picks it for this player from the games of their Baziness account, the daily and total
+caps per player and the conditions set in the admin panel for your game. A player without a
+Baziness account (no phone number linked yet) only gets banners the panel shows to players without
+an account, and segment targeting never applies to them. `context` carries the
+values those conditions read, such as `level` or `purchases` (strings, numbers or booleans, at most
+50 keys). Every banner has an icon, a text, an optional background color (`#RRGGBB` or
+`#RRGGBBAA`) and an `action`: `open_game` sends the player to another Baziness game (`target`:
+its client id, slug, web address and store links; `url` is that game's web address when it has one)
+and `open_url` opens `url`. A player who installed your game from CafeBazaar or Myket only gets
+the offered game's link in that store (as `url` and the only entry of `target.links`), and no offer
+for a game that is not there. No banner (204) means the store banner takes the whole row.
+
+Use the **Baziness user id**, not your game's player id. Fetching does not count a view: report
+`seen` once when the banner is shown (the caps count it) and `click` when the player taps it. Retain
+the full `long` id. Do not retry tracking in your own loop: events are not idempotent, and the SDK
+does not replay a timeout, HTTP 500 or 504. The calls go to `/content/get-game-banner` and
+`/content/game-banner-event` with the SDK's shared client authentication.

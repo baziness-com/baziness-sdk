@@ -90,6 +90,7 @@ public sealed class BazinessServer : IAsyncDisposable
         Quests = new Quests(transport);
         Offers = new Offers(transport);
         Ads = new Ads(transport);
+        GameBanners = new GameBanners(transport);
         _payBase = (string.IsNullOrWhiteSpace(options.PayBaseUrl) ? urls.Pay : options.PayBaseUrl.Trim()).TrimEnd('/');
         _payTransport = new Transport(_payBase, options.Http, http, logger);
     }
@@ -102,6 +103,7 @@ public sealed class BazinessServer : IAsyncDisposable
     public Quests Quests { get; }
     public Offers Offers { get; }
     public Ads Ads { get; }
+    public GameBanners GameBanners { get; }
 
     /// <summary>
     /// Baziness Pay for one of your apps (<paramref name="packageName"/>: the app as registered in Pay, Pay's

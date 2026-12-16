@@ -115,6 +115,85 @@ public class ServerTests(FakeHub hub) : IClassFixture<FakeHub>, IAsyncLifetime
         Assert.Equal("getAd", malformed.Operation);
     }
 
+    [Fact]
+    public async Task Game_banners_send_the_player_and_context_and_do_not_replay_uncertain_tracking()
+    {
+        await using var baziness = hub.Sdk();
+        var player = await baziness.Players.SignInAsync(Device);
+        Assert.Null(await baziness.GameBanners.GetAsync(player.UserId));
+
+        await hub.Control("game-banner", new
+        {
+            banner = new
+            {
+                id = 4294967297L,
+                action = "open_game",
+                iconUrl = "https://example.test/ludo.png",
+                text = "Play Ludo",
+                url = "https://ludo.example.test",
+                color = "#FF8800",
+                target = new
+                {
+                    clientId = 6,
+                    slug = "ludo",
+                    webUrl = (string?)null,
+                    links = new[] { new { id = 3, type = "CafeBazaar", url = "https://cafebazaar.ir/app/ludo", trackerUrl = (string?)null, sourceBasedUrls = (object?)null, coinReward = 20 } }
+                }
+            }
+        });
+        var context = new Dictionary<string, object?> { ["level"] = 7, ["purchases"] = 2, ["vip"] = true, ["league"] = "gold" };
+        var banner = await baziness.GameBanners.GetAsync(player.UserId, context);
+        Assert.NotNull(banner);
+        Assert.Equal(4294967297L, banner!.Id);
+        Assert.Equal(GameBannerActions.OpenGame, banner.Action);
+        Assert.Equal("https://example.test/ludo.png", banner.IconUrl);
+        Assert.Equal("Play Ludo", banner.Text);
+        Assert.Equal("#FF8800", banner.Color);
+        Assert.Equal(6, banner.Target!.ClientId);
+        Assert.Equal("https://cafebazaar.ir/app/ludo", Assert.Single(banner.Target.Links).Url);
+        Assert.Equal(20, banner.Target.Links[0].CoinReward);
+
+        var request = (await hub.State()).GetProperty("gameBannerRequests").EnumerateArray().Last();
+        Assert.Equal(player.UserId, request.GetProperty("userId").GetInt64());
+        Assert.Equal(7, request.GetProperty("context").GetProperty("level").GetInt32());
+        Assert.True(request.GetProperty("context").GetProperty("vip").GetBoolean());
+        Assert.Equal("gold", request.GetProperty("context").GetProperty("league").GetString());
+
+        await using var other = hub.OtherGame();
+        var foreign = await Assert.ThrowsAsync<BazinessException>(() => other.GameBanners.GetAsync(player.UserId));
+        Assert.Equal(403, foreign.Status);
+
+        await baziness.GameBanners.SeenAsync(banner.Id, player.UserId);
+        await baziness.GameBanners.ClickAsync(banner.Id, player.UserId);
+        var events = (await hub.State()).GetProperty("gameBannerEvents").EnumerateArray().ToList();
+        Assert.Equal(2, events.Count);
+        Assert.Equal(banner.Id, events[0].GetProperty("gameBannerId").GetInt64());
+        Assert.Equal(player.UserId, events[0].GetProperty("userId").GetInt64());
+        Assert.Equal("seen", events[0].GetProperty("eventType").GetString());
+        Assert.Equal("click", events[1].GetProperty("eventType").GetString());
+
+        await hub.Control("fail", new { path = "/api/content/game-banner-event", status = 500, times = 1 });
+        var error = await Assert.ThrowsAsync<BazinessException>(() => baziness.GameBanners.SeenAsync(banner.Id, player.UserId));
+        Assert.Equal(500, error.Status);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => baziness.GameBanners.ClickAsync(banner.Id, 0));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => baziness.GameBanners.GetAsync(0));
+        Assert.Equal(3, await hub.Requests("/api/content/game-banner-event"));
+
+        await hub.Control("game-banner", new
+        {
+            banner = new { id = 5, action = "open_url", iconUrl = "https://example.test/c.png", text = "Autumn", url = "https://baziness.com/autumn" }
+        });
+        var campaign = await baziness.GameBanners.GetAsync(player.UserId);
+        Assert.Equal(GameBannerActions.OpenUrl, campaign!.Action);
+        Assert.Equal("https://baziness.com/autumn", campaign.Url);
+        Assert.Null(campaign.Color);
+        Assert.Null(campaign.Target);
+
+        await hub.Control("game-banner", new { banner = new { id = 6, action = "open_game", iconUrl = "x", text = "x" } });
+        var malformed = await Assert.ThrowsAsync<BazinessException>(() => baziness.GameBanners.GetAsync(player.UserId));
+        Assert.Equal("getGameBanner", malformed.Operation);
+    }
+
     // ── Players ──
 
     [Fact]
