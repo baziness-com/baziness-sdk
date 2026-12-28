@@ -364,6 +364,54 @@ public final class BazinessServerTest {
                 baziness.close();
                 equal(baziness.analytics().pending(), 0);
             });
+            test("heartbeats: none until started, one at once, stopped by close", () -> {
+                BazinessServer baziness = sdk();
+                baziness.players().signIn(new SignInRequest("d", "Web", "Direct"));
+                equal(heartbeats().size(), 0);
+                check(!baziness.health().isRunning(), "off by default");
+                baziness.health().start();
+                baziness.health().start();
+                for (int i = 0; i < 200 && heartbeats().isEmpty(); i++) {
+                    Thread.sleep(10);
+                }
+                equal(heartbeats().size(), 1);
+                equal(Json.write(heartbeats().get(0)), "{\"clientId\":12,\"sdk\":\"server-java\",\"sdkVersion\":\""
+                        + BazinessServer.SDK_VERSION + "\"}");
+                check(baziness.health().isRunning(), "running");
+                baziness.close();
+                check(!baziness.health().isRunning(), "stopped");
+            });
+            test("a heartbeat during an outage is reported by send() and survived by start()", () -> {
+                HttpOptions http = new HttpOptions();
+                http.maxAttempts = 1;
+                http.breakerThreshold = 0;
+                BazinessServer baziness = sdk(12, "fake-client-secret-12", http);
+                control("fail", "{\"path\":\"/api/client/heartbeat\",\"status\":503,\"times\":2}");
+                boolean reported = false;
+                try {
+                    baziness.health().send();
+                } catch (BazinessException e) {
+                    reported = e.status() == 503;
+                }
+                check(reported, "503 reported");
+                baziness.health().start();
+                for (int i = 0; i < 200 && requests("/api/client/heartbeat") < 2; i++) {
+                    Thread.sleep(10);
+                }
+                check(baziness.health().isRunning(), "still running");
+                baziness.health().send();
+                equal(heartbeats().size(), 1);
+                baziness.close();
+            });
+            test("account data comes without the national id", () -> {
+                BazinessServer baziness = sdk();
+                SignInResult player = baziness.players().signIn(new SignInRequest("d", "Web", "Direct"));
+                check(baziness.players().accountData(player.userId) == null, "no account yet");
+                control("phone-login", "{\"userId\":" + player.userId + ",\"phone\":\"09121234567\"}");
+                Map<String, Object> account = baziness.players().accountData(player.userId);
+                equal(account.get("phoneNumber"), "09121234567");
+                equal(account.get("nationalCode"), "");
+            });
         } finally {
             hub.destroy();
         }
@@ -430,6 +478,10 @@ public final class BazinessServerTest {
 
     private static List<?> users() throws Exception {
         return (List<?>) Json.object(control("state", null)).get("users");
+    }
+
+    private static List<?> heartbeats() throws Exception {
+        return (List<?>) Json.object(control("state", null)).get("heartbeats");
     }
 
     private static Object accountOf(long userId) throws Exception {

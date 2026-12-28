@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { BazinessError, BazinessServer, stableEventId, transactionIdFor } from '../src/index.js';
+import { BazinessError, BazinessServer, SDK_VERSION, stableEventId, transactionIdFor } from '../src/index.js';
 import { control, fake, sdk, type FakeHub, type HubState } from './fakeHub.js';
 
 let hub: FakeHub;
@@ -568,5 +568,65 @@ describe('game banners', () => {
     assert.deepEqual(await baziness.gameBanners.get(userId), campaign);
     await control(hub, 'game-banner', { banner: { id: 6, action: 'open_game', iconUrl: 'x', text: 'x' } });
     await assert.rejects(baziness.gameBanners.get(userId), (e: unknown) => e instanceof BazinessError && e.operation === 'getGameBanner');
+  });
+});
+
+describe('health', () => {
+  const heartbeats = async () => (await state()).heartbeats;
+  const until = async (done: () => Promise<boolean> | boolean) => {
+    for (let i = 0; i < 200 && !(await done()); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+
+  it('sends nothing until started, then one heartbeat at once, however often it is started', async () => {
+    const { baziness } = sdk(hub);
+    await baziness.players.signIn(device);
+    assert.deepEqual(await heartbeats(), []);
+    assert.equal(baziness.health.isRunning, false);
+
+    baziness.health.start();
+    baziness.health.start();
+    await until(async () => (await heartbeats()).length > 0);
+    assert.deepEqual(await heartbeats(), [{ clientId: 12, sdk: 'server-node', sdkVersion: SDK_VERSION }]);
+    assert.equal(baziness.health.isRunning, true);
+
+    await baziness.close();
+    assert.equal(baziness.health.isRunning, false);
+  });
+
+  it('keeps going through an outage and warns about it once', async () => {
+    const warnings: string[] = [];
+    const quiet = () => {};
+    const { baziness } = sdk(hub, {
+      http: { retryBaseMs: 1, maxAttempts: 1, breakerThreshold: 0 },
+      logger: { info: (m: string) => warnings.push(m), warn: (m: string) => warnings.push(m), error: quiet },
+    });
+    await control(hub, 'fail', { path: '/api/client/heartbeat', status: 503, times: 2 });
+    baziness.health.start();
+    await until(() => warnings.length > 0);
+    assert.equal(baziness.health.isRunning, true);
+    assert.equal(warnings.filter((w) => w.includes('heartbeat')).length, 1);
+    await assert.rejects(baziness.health.send(), (e: unknown) => e instanceof BazinessError && e.status === 503);
+    await baziness.health.send();
+    assert.equal((await heartbeats()).length, 1);
+    await baziness.close();
+  });
+
+  it('names the SDK and its version on every call', async () => {
+    const { baziness } = sdk(hub);
+    await baziness.players.signIn(device);
+    const agents = new Set((await state()).requests.map((r) => r.userAgent));
+    assert.deepEqual([...agents], [`baziness-server-node/${SDK_VERSION}`]);
+  });
+});
+
+describe('account data', () => {
+  it('answers without the national id, which the platform no longer shares', async () => {
+    const { baziness } = sdk(hub);
+    const { userId } = await baziness.players.signIn(device);
+    assert.equal(await baziness.players.accountData(userId), null);
+    await control(hub, 'phone-login', { userId, phone: '09121234567' });
+    const account = await baziness.players.accountData(userId);
+    assert.equal(account?.phoneNumber, '09121234567');
+    assert.equal(account?.nationalCode, '');
   });
 });

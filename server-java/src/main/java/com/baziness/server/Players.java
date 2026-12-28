@@ -181,11 +181,19 @@ public final class Players {
         return campaign(userId, null);
     }
 
-    /** The player's Baziness account ({@code phoneNumber}, {@code fullName}, …), or null before they sign in. */
+    /**
+     * The player's Baziness account ({@code phoneNumber}, {@code fullName}, …), or null before they sign in.
+     * {@code nationalCode} is always empty: Baziness no longer shares its users' national ids with games.
+     */
     public Map<String, Object> accountData(long userId) {
         Object answer = transport.request(
                 new Transport.Call("accountData", "GET", "/client/account-data/" + userId, null, true, true));
-        return answer == null ? null : Json.object(answer);
+        if (answer == null) {
+            return null;
+        }
+        Map<String, Object> account = Json.object(answer);
+        account.put("nationalCode", "");
+        return account;
     }
 
     // ── Low level: one platform call each ──

@@ -1,6 +1,7 @@
 import { ServerAnalytics, type AnalyticsOptions } from './analytics.js';
 import { Ads } from './ads.js';
 import { GameBanners } from './gameBanners.js';
+import { Health } from './health.js';
 import { ClientAuth } from './clientAuth.js';
 import { Coins } from './coins.js';
 import { ENVIRONMENTS, isEnvironment, resolveApiBase, resolvePayBase, type BazinessEnvironment } from './environment.js';
@@ -57,6 +58,8 @@ export class BazinessServer {
   readonly offers: Offers;
   readonly ads: Ads;
   readonly gameBanners: GameBanners;
+  /** Heartbeats (optional): `baziness.health.start()` once your server is up. */
+  readonly health: Health;
 
   private readonly apiBase: string;
   private readonly payBase: string;
@@ -83,7 +86,9 @@ export class BazinessServer {
       logger.warn(`[baziness] production with an API override: ${this.apiBase}`);
     }
 
-    const transport = new Transport(this.apiBase, options.http ?? {}, fetchImpl, logger);
+    // How Baziness knows which SDK version a game runs.
+    const userAgent = `baziness-server-node/${SDK_VERSION}`;
+    const transport = new Transport(this.apiBase, options.http ?? {}, fetchImpl, logger, userAgent);
     const clientAuth = new ClientAuth(transport, options.clientId, options.clientSecret);
     transport.useClientToken((deadlineAt, forceNew) => clientAuth.get(deadlineAt, forceNew));
 
@@ -95,8 +100,9 @@ export class BazinessServer {
     this.offers = new Offers(transport);
     this.ads = new Ads(transport);
     this.gameBanners = new GameBanners(transport);
+    this.health = new Health(transport, logger, SDK_VERSION);
     this.payBase = resolvePayBase(options.environment, options.payBaseUrl);
-    this.payTransport = new Transport(this.payBase, options.http ?? {}, fetchImpl, logger);
+    this.payTransport = new Transport(this.payBase, options.http ?? {}, fetchImpl, logger, userAgent);
   }
 
   /**
@@ -138,8 +144,9 @@ export class BazinessServer {
     return { environment: this.environment, apiUrl: this.apiBase, pagesUrl: urls.pages, payUrl: this.payBase };
   }
 
-  /** Ends open sessions and sends the remaining analytics. Call it on shutdown. */
+  /** Stops the heartbeats, ends open sessions and sends the remaining analytics. Call it on shutdown. */
   async close(timeoutMs = 5000): Promise<void> {
+    this.health.stop();
     await this.analytics.close(timeoutMs);
   }
 }

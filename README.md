@@ -31,6 +31,7 @@ This document explains how the SDKs fit together and how maintainers test and re
    │── open checkout /buy?…, get_payment ───────────────────────────────────────► Baziness Pay
                                       │── add-coin, record-purchase, server-events ► hub
                                       │── v2/client/attribution (the install's campaign) ► hub
+                                      │── client/heartbeat (optional, every minute) ► hub
                                       │── get_payment, verify_payment, consume ──► Baziness Pay
 ```
 
@@ -53,6 +54,9 @@ This document explains how the SDKs fit together and how maintainers test and re
   and consume it after the game granted it, then report it like any purchase (`baziness_pay`) with the
   amount the consume answered: what the player paid after a discount code. Baziness counts what game
   servers report.
+- **Heartbeats** (optional, `health.start()` in the server SDKs): one call a minute, so Baziness can alert the
+  game's developers when its server goes silent. Every server call also names the SDK and its version, so the
+  admin panel can say when an update is out.
 - **One account across games**: pages are opened with one-time link codes; opening another game
   from a page hands over a link code, and the next game's `players.signIn({ linkCode })` joins the
   same Baziness person.
@@ -65,10 +69,10 @@ names, phone lookup, offers, referral rewards, campaign link clicks and fingerpr
 
 ```bash
 ./scripts/test-all.sh                                 # all five SDKs
-cd server-node && npm ci && npm test                 # 43 tests
-cd server-java && ./build.sh                          # 18 tests, Java 8 jar in out/
-cd server-dotnet && ./build.sh                        # 48 tests, NuGet package in out/
-cd web && npm ci && npm test && npm run build         # 14 tests, dist/ + dist/baziness.global.js
+cd server-node && npm ci && npm test                 # 50 tests
+cd server-java && ./build.sh                          # 24 tests, Java 8 jar in out/
+cd server-dotnet && ./build.sh                        # 55 tests, NuGet package in out/
+cd web && npm ci && npm test && npm run build         # 22 tests, dist/ + dist/baziness.global.js
 cd unity/tests/Baziness.Core.Tests && ./run-tests.sh  # 13 tests of the engine-free core (C# 9)
 ```
 

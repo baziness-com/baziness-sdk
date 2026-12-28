@@ -24,6 +24,7 @@ public final class BazinessServer {
     private final Offers offers;
     private final Ads ads;
     private final GameBanners gameBanners;
+    private final Health health;
     private final String payBase;
     private final Transport payTransport;
 
@@ -45,6 +46,7 @@ public final class BazinessServer {
         this.offers = new Offers(transport);
         this.ads = new Ads(transport);
         this.gameBanners = new GameBanners(transport);
+        this.health = new Health(transport, builder.logger);
         String pay = builder.payBaseUrl != null && !builder.payBaseUrl.trim().isEmpty()
                 ? builder.payBaseUrl.trim() : builder.environment.payUrl();
         this.payBase = pay.replaceAll("/+$", "");
@@ -116,6 +118,11 @@ public final class BazinessServer {
         return ads;
     }
 
+    /** Heartbeats (optional): {@code baziness.health().start()} once your server is up. */
+    public Health health() {
+        return health;
+    }
+
     /** The Baziness Pay root this server checks payments with. */
     public String payBase() {
         return payBase;
@@ -129,8 +136,9 @@ public final class BazinessServer {
         return new Pay(payTransport, packageName);
     }
 
-    /** Ends open sessions and sends the remaining analytics. Call it on shutdown. */
+    /** Stops the heartbeats, ends open sessions and sends the remaining analytics. Call it on shutdown. */
     public void close() {
+        health.stop();
         analytics.close(5000);
     }
 

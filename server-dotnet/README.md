@@ -104,6 +104,21 @@ the whole price leaves 0: no revenue to report. `Amount` is null only when the c
 Pay is older): fall back to the package's price. `ConsumeAsync` still answers just true or false. `BAZINESS_PAY_BASE_URL` (or `BazinessServerOptions.PayBaseUrl`) overrides the environment's Pay
 address.
 
+## Heartbeats and alerts (optional)
+
+```csharp
+baziness.Health.Start();   // once your server is up
+```
+
+A heartbeat every minute tells Baziness that your server is up. When none arrives for 5 minutes, the game's
+developers see an alert in the admin panel and get it on Telegram if they connected it there. The same page
+warns about a low coin balance and an outdated SDK, and shows the SDK version your server runs (every call
+names it in the `User-Agent`), so those two work without heartbeats.
+
+Heartbeats go out in the background and never affect the SDK's other calls: a failed one is logged once per
+outage. They stop with `CloseAsync()` or `Health.Stop()`. With several servers, start them on each: the game counts as up while any of
+them is heard from. For a schedule of your own, call `Health.SendAsync()` yourself at least every 4 minutes.
+
 ## Errors
 
 A failed call throws `BazinessException`, with the platform's `Code` and the HTTP `Status` when it answered.
@@ -112,7 +127,7 @@ link code is not an error (`LinkCodeRejected`), analytics never throws, and the 
 within a 15-second budget per call.
 
 ```bash
-./build.sh           # 48 tests against the shared fake platform (needs Node), then out/Baziness.Server.<version>.nupkg
+./build.sh           # 55 tests against the shared fake platform (needs Node), then out/Baziness.Server.<version>.nupkg
 ```
 
 ## Sponsor ads

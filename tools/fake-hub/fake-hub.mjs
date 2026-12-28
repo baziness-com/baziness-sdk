@@ -59,7 +59,8 @@ function freshState() {
     payments: [], // Baziness Pay: { pname, uid, sku, token, status: ready|purchased|consumed, amount, originalAmount, discountAmount, transactionId }
     dropAfterConsume: 0, // pay consume calls that consume and then lose their answer
     failures: [], // { path, status, times, error }
-    requests: [], // { method, path }
+    heartbeats: [], // { clientId, sdk, sdkVersion }
+    requests: [], // { method, path, userAgent }
   };
 }
 
@@ -218,7 +219,9 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://fake');
   const path = url.pathname;
   const body = req.method === 'POST' ? await readBody(req) : {};
-  if (!path.startsWith('/__control')) state.requests.push({ method: req.method, path });
+  if (!path.startsWith('/__control')) {
+    state.requests.push({ method: req.method, path, userAgent: req.headers['user-agent'] ?? '' });
+  }
 
   // ── test control ──
   if (path === '/__control/reset') {
@@ -317,6 +320,7 @@ async function handle(req, res) {
       deviceEvents: state.deviceEvents,
       quests: state.quests,
       payments: state.payments,
+      heartbeats: state.heartbeats,
       coins: Object.fromEntries(state.coins),
       requests: state.requests,
     });
@@ -392,6 +396,12 @@ async function handle(req, res) {
     return user && user.clientId === clientId ? user : null;
   };
 
+  if (path === '/api/client/heartbeat' && req.method === 'POST') {
+    state.heartbeats.push({ clientId, sdk: body.sdk, sdkVersion: body.sdkVersion });
+    res.writeHead(204);
+    return res.end();
+  }
+
   if (path === '/api/client/create-user' && req.method === 'POST') {
     if (!body.deviceId) return fail(res, 400, 'deviceId is required');
     const result = createUser(clientId, body);
@@ -457,7 +467,7 @@ async function handle(req, res) {
     const user = ownUser(match[1]);
     if (!user) return fail(res, 403, 'access denied');
     const account = user.accountId ? state.accounts.get(user.accountId) : null;
-    return sendJson(res, 200, account?.phone ? { accountId: account.accountId, phoneNumber: account.phone, fullName: '', nationalCode: '', isActive: true } : null);
+    return sendJson(res, 200, account?.phone ? { accountId: account.accountId, phoneNumber: account.phone, fullName: '', isActive: true } : null);
   }
   match = path.match(/^\/api\/client\/check-phone-number\/([^/]+)$/);
   if (match && req.method === 'GET') {

@@ -45,7 +45,6 @@ export interface WireAccountData {
   accountId: number;
   phoneNumber: string;
   fullName: string;
-  nationalCode: string;
   isActive: boolean;
 }
 

@@ -2,6 +2,8 @@ export { Ads } from './ads.js';
 export type { Ad } from './ads.js';
 export { GameBanners } from './gameBanners.js';
 export type { GameBanner, GameBannerContext, GameBannerAction, GameBannerLink, GameBannerTarget } from './gameBanners.js';
+export { Health } from './health.js';
+export type { HeartbeatOptions } from './health.js';
 export { BazinessServer, Offers, Quests, SDK_VERSION } from './server.js';
 export type { BazinessServerOptions, PublicConfig } from './server.js';
 export { ENVIRONMENTS, resolveApiBase, resolvePayBase } from './environment.js';

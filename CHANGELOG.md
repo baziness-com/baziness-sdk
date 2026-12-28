@@ -6,6 +6,18 @@ The project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **Server SDKs (Java, Node, .NET): heartbeats, so a server that goes down is noticed.** `health.start()`
+  (`Health.Start()`) tells Baziness every minute that the server is up (`POST client/heartbeat`). After 5 minutes
+  of silence the game's developers get an alert in the admin panel, and on Telegram if they connected it.
+  Optional: nothing is sent until it is started. It runs in the background, survives outages and stops on
+  `close`. `health.send()` sends one for a schedule of your own.
+- **Server SDKs: every call names the SDK and its version** in the `User-Agent` (`baziness-server-node/<version>`;
+  Java did already). The admin panel shows a game's developers which version their server runs, whether it is
+  the latest and what an update brings.
+- **Server SDKs: `nationalCode` in the account data is always empty.** Baziness no longer shares its users'
+  national ids with games. The field stays, deprecated, so your code keeps compiling; remove what reads it.
+- No change in the web and Unity SDKs: they share one version.
+
 ## [2.9.0] - 2026-12-16
 
 - **Server SDKs (Java, Node, .NET): what the player paid for a Baziness Pay checkout with a discount code.**

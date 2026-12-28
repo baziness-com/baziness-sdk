@@ -84,6 +84,7 @@ export class Transport {
     options: HttpOptions,
     private readonly fetchImpl: FetchLike,
     private readonly logger: Logger,
+    private readonly userAgent: string,
   ) {
     this.timeoutMs = options.timeoutMs ?? 8000;
     this.deadlineMs = options.deadlineMs ?? 15000;
@@ -196,7 +197,7 @@ export class Transport {
     const timer = setTimeout(() => controller.abort(), Math.min(this.timeoutMs, remaining));
     timer.unref?.();
     try {
-      const headers: Record<string, string> = { Accept: 'application/json' };
+      const headers: Record<string, string> = { Accept: 'application/json', 'User-Agent': this.userAgent };
       if (spec.body !== undefined) headers['Content-Type'] = 'application/json';
       if (token) headers.Authorization = `Bearer ${token}`;
       const response = await this.fetchImpl(`${this.apiBase}${spec.path}`, {
