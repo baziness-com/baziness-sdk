@@ -59,6 +59,9 @@ internal sealed class Transport(string apiBase, HttpOptions options, HttpClient 
         PropertyNameCaseInsensitive = true
     };
 
+    // How Baziness knows which SDK version a game runs.
+    private static readonly ProductInfoHeaderValue UserAgent = new("baziness-server-dotnet", BazinessServer.SdkVersion);
+
     private readonly int _maxAttempts = Math.Max(1, options.MaxAttempts);
     private readonly SemaphoreSlim? _slots = options.MaxConcurrent > 0 ? new SemaphoreSlim(options.MaxConcurrent) : null;
     private readonly Breaker _breaker = new(options.BreakerThreshold, options.BreakerResetMs);
@@ -197,6 +200,7 @@ internal sealed class Transport(string apiBase, HttpOptions options, HttpClient 
 
             using var request = new HttpRequestMessage(spec.Method, $"{apiBase}{spec.Path}");
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            request.Headers.UserAgent.Add(UserAgent);
             if (spec.Body != null)
             {
                 request.Content = new StringContent(JsonSerializer.Serialize(spec.Body, spec.Body.GetType(), WriteOptions),

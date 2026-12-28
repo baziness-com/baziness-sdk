@@ -5,12 +5,12 @@ Yatzy's, and any other JVM server. Same API and behaviour as `@baziness/server`.
 
 ## Install
 
-Download `baziness-sdk-java-2.9.0.jar` from the
-[v2.9.0 GitHub release](https://github.com/baziness-com/baziness-sdk/releases/tag/v2.9.0) and add
+Download `baziness-sdk-java-2.10.0.jar` from the
+[v2.10.0 GitHub release](https://github.com/baziness-com/baziness-sdk/releases/tag/v2.10.0) and add
 it to your server's classpath. The JAR has no runtime dependencies and targets Java 8.
 
 ```bash
-javac -cp baziness-sdk-java-2.9.0.jar YourGameServer.java
+javac -cp baziness-sdk-java-2.10.0.jar YourGameServer.java
 ```
 
 ## Quick start
@@ -73,8 +73,23 @@ was lost (or Pay is older): fall back to the package's price. `consume` still an
 `BAZINESS_PAY_BASE_URL` (or `Builder.payBaseUrl`) overrides the environment's Pay address.
 
 ```bash
-./build.sh           # javac --release 8 → out/baziness-server-2.9.0.jar, then 21 tests (needs Node for the fake platform)
+./build.sh           # javac --release 8 → out/baziness-server-2.10.0.jar, then 24 tests (needs Node for the fake platform)
 ```
+
+## Heartbeats and alerts (optional)
+
+```java
+baziness.health().start();   // once your server is up (SmartFox: the extension's init())
+```
+
+A heartbeat every minute tells Baziness that your server is up. When none arrives for 5 minutes, the game's
+developers see an alert in the admin panel and get it on Telegram if they connected it there. The same page
+warns about a low coin balance and an outdated SDK, and shows the SDK version your server runs (every call
+names it in the `User-Agent`), so those two work without heartbeats.
+
+Heartbeats go out in the background and never affect the SDK's other calls: a failed one is logged once per
+outage. They stop with `baziness.close()` or `health().stop()`. With several servers, start them on each: the game counts as up while any of
+them is heard from. For a schedule of your own, call `health().send()` (it blocks) yourself at least every 4 minutes.
 
 ## Sponsor ads
 

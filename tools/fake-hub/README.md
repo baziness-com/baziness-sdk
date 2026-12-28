@@ -29,6 +29,6 @@ Test control (no auth):
 | `POST /__control/drop-after-consume` `{ times }` | Pay `consume` calls that consume and then lose their answer |
 | `POST /__control/ad` `{ ad, status?, clientId? }` | the sponsor ad of a game (`null`: none) |
 | `POST /__control/game-banner` `{ banner, status?, clientId? }` | the home banner a game gets for any of its players (`null`: none) |
-| `GET /__control/state` | users, coins, purchases, Pay payments, server and device events, requests |
+| `GET /__control/state` | users, coins, purchases, Pay payments, server and device events, heartbeats, requests |
 
 When the real API changes, change this fake in the same commit as the SDKs.

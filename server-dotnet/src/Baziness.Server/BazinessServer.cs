@@ -43,7 +43,7 @@ public sealed record PublicConfig(BazinessEnvironment Environment, string ApiUrl
 /// </summary>
 public sealed class BazinessServer : IAsyncDisposable
 {
-    public const string SdkVersion = "2.9.0";
+    public const string SdkVersion = "2.10.0";
 
     private const int DefaultCloseTimeoutMs = 5000;
 
@@ -91,6 +91,7 @@ public sealed class BazinessServer : IAsyncDisposable
         Offers = new Offers(transport);
         Ads = new Ads(transport);
         GameBanners = new GameBanners(transport);
+        Health = new Health(transport, logger);
         _payBase = (string.IsNullOrWhiteSpace(options.PayBaseUrl) ? urls.Pay : options.PayBaseUrl.Trim()).TrimEnd('/');
         _payTransport = new Transport(_payBase, options.Http, http, logger);
     }
@@ -104,6 +105,9 @@ public sealed class BazinessServer : IAsyncDisposable
     public Offers Offers { get; }
     public Ads Ads { get; }
     public GameBanners GameBanners { get; }
+
+    /// <summary>Heartbeats (optional): <c>baziness.Health.Start()</c> once your server is up.</summary>
+    public Health Health { get; }
 
     /// <summary>
     /// Baziness Pay for one of your apps (<paramref name="packageName"/>: the app as registered in Pay, Pay's
@@ -146,9 +150,13 @@ public sealed class BazinessServer : IAsyncDisposable
     public PublicConfig PublicConfig() =>
         new(Environment, _apiBase, BazinessEnvironments.Urls(Environment).Pages, _payBase);
 
-    /// <summary>Ends open sessions and sends the remaining analytics. Call it on shutdown; later calls do nothing more.</summary>
+    /// <summary>
+    /// Stops the heartbeats, ends open sessions and sends the remaining analytics. Call it on shutdown; later calls
+    /// do nothing more.
+    /// </summary>
     public Task CloseAsync(int timeoutMs = DefaultCloseTimeoutMs)
     {
+        Health.Stop();
         lock (_closeGate)
             return _closing ??= Analytics.CloseAsync(timeoutMs);
     }

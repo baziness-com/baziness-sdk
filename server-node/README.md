@@ -75,7 +75,22 @@ whole price leaves 0: no revenue to report. `amount` is absent only when the con
 (or Pay is older): fall back to the package's price. `pay.consume` still answers just true or false. `BAZINESS_PAY_BASE_URL`
 (or `payBaseUrl`) overrides the environment's Pay address.
 
-`npm test` runs 43 tests against the shared fake platform in `../tools/fake-hub`.
+`npm test` runs 50 tests against the shared fake platform in `../tools/fake-hub`.
+
+## Heartbeats and alerts (optional)
+
+```ts
+baziness.health.start();   // once your server is up
+```
+
+A heartbeat every minute tells Baziness that your server is up. When none arrives for 5 minutes, the game's
+developers see an alert in the admin panel and get it on Telegram if they connected it there. The same page
+warns about a low coin balance and an outdated SDK, and shows the SDK version your server runs (every call
+names it in the `User-Agent`), so those two work without heartbeats.
+
+Heartbeats go out in the background and never affect the SDK's other calls: a failed one is logged once per
+outage. They stop with `baziness.close()` or `health.stop()`. With several servers, start them on each: the game counts as up while any of
+them is heard from. For a schedule of your own, call `health.send()` yourself at least every 4 minutes.
 
 ## Sponsor ads
 

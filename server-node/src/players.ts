@@ -53,6 +53,7 @@ export interface AccountData {
   accountId: number;
   phoneNumber: string;
   fullName: string;
+  /** @deprecated Always empty: Baziness no longer shares its users' national ids with games. */
   nationalCode: string;
   isActive: boolean;
 }
@@ -204,7 +205,7 @@ export class Players {
       auth: 'client',
       idempotent: true,
     });
-    return answer ?? null;
+    return answer ? { ...answer, nationalCode: '' } : null;
   }
 
   // ── Low level: one platform call each ─────────────────────────────────────────

@@ -567,15 +567,29 @@ public class ServerTests(FakeHub hub) : IClassFixture<FakeHub>, IAsyncLifetime
     public async Task A_caller_can_cancel_without_failing_others_waiting_on_the_same_player()
     {
         var first = await hub.Sdk().Players.SignInAsync(Device);
+        // The 503 keeps their shared request waiting for its retry while one of them gives up.
+        var baziness = hub.Sdk(http: new HttpOptions { RetryBaseMs = 1000 });
+        await hub.Control("fail", new { path = $"/api/client/get-user-token/{first.UserId}", status = 503, times = 1 });
+        using var cancellation = new CancellationTokenSource();
+
+        var other = baziness.Players.SessionAsync(first.UserId);
+        var givesUp = baziness.Players.SessionAsync(first.UserId, cancellation.Token);
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givesUp);
+        Assert.Equal(first.UserId, (await other).UserId);
+    }
+
+    [Fact]
+    public async Task A_cancelled_call_ends_as_cancelled_even_when_the_answer_is_known()
+    {
         var baziness = hub.Sdk();
+        var player = await baziness.Players.SignInAsync(Device);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
 
-        var other = baziness.Players.SessionAsync(first.UserId);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => baziness.Players.SessionAsync(first.UserId, cancelled.Token));
-
-        Assert.Equal(first.UserId, (await other).UserId);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => baziness.Coins.BalanceAsync(first.UserId, cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => baziness.Players.SessionAsync(player.UserId, cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => baziness.Coins.BalanceAsync(player.UserId, cancelled.Token));
     }
 
     // ── Purchases and analytics ──
@@ -903,5 +917,80 @@ public class ServerTests(FakeHub hub) : IClassFixture<FakeHub>, IAsyncLifetime
             ["BAZINESS_PAY_BASE_URL"] = "https://pay.example.com/"
         });
         Assert.Equal("https://pay.example.com", own.PublicConfig().PayUrl);
+    }
+
+    // ── Health ──
+
+    private async Task<List<JsonElement>> Heartbeats() =>
+        (await hub.State()).GetProperty("heartbeats").EnumerateArray().ToList();
+
+    private static async Task Until(Func<Task<bool>> done)
+    {
+        for (var i = 0; i < 200 && !await done(); i++)
+            await Task.Delay(10);
+    }
+
+    [Fact]
+    public async Task Heartbeats_start_when_asked_and_stop_on_close()
+    {
+        var baziness = hub.Sdk();
+        await baziness.Players.SignInAsync(Device);
+        Assert.Empty(await Heartbeats());
+        Assert.False(baziness.Health.IsRunning);
+
+        baziness.Health.Start();
+        baziness.Health.Start();
+        await Until(async () => (await Heartbeats()).Count > 0);
+
+        var heartbeat = Assert.Single(await Heartbeats());
+        Assert.Equal("server-dotnet", heartbeat.GetProperty("sdk").GetString());
+        Assert.Equal(BazinessServer.SdkVersion, heartbeat.GetProperty("sdkVersion").GetString());
+        Assert.True(baziness.Health.IsRunning);
+
+        await baziness.CloseAsync();
+        Assert.False(baziness.Health.IsRunning);
+    }
+
+    [Fact]
+    public async Task Heartbeats_survive_an_outage()
+    {
+        var baziness = hub.Sdk(http: new HttpOptions { MaxAttempts = 1, BreakerThreshold = 0 });
+        await hub.Control("fail", new { path = "/api/client/heartbeat", status = 503, times = 2 });
+
+        var error = await Assert.ThrowsAsync<BazinessException>(() => baziness.Health.SendAsync());
+        Assert.Equal(503, error.Status);
+
+        baziness.Health.Start();
+        await Until(async () => await hub.Requests("/api/client/heartbeat") >= 2);
+        Assert.True(baziness.Health.IsRunning);
+
+        await baziness.Health.SendAsync();
+        Assert.Single(await Heartbeats());
+        await baziness.CloseAsync();
+    }
+
+    [Fact]
+    public async Task Names_the_sdk_and_its_version_on_every_call()
+    {
+        await hub.Sdk().Players.SignInAsync(Device);
+
+        var agents = (await hub.State()).GetProperty("requests").EnumerateArray()
+            .Select(r => r.GetProperty("userAgent").GetString()).Distinct();
+        Assert.Equal($"baziness-server-dotnet/{BazinessServer.SdkVersion}", Assert.Single(agents));
+    }
+
+    [Fact]
+    public async Task Account_data_comes_without_the_national_id()
+    {
+        var baziness = hub.Sdk();
+        var player = await baziness.Players.SignInAsync(Device);
+        Assert.Null(await baziness.Players.AccountDataAsync(player.UserId));
+
+        await hub.Control("phone-login", new { userId = player.UserId, phone = "09121234567" });
+        var account = await baziness.Players.AccountDataAsync(player.UserId);
+        Assert.Equal("09121234567", account!.PhoneNumber);
+#pragma warning disable CS0618 // The point of the test.
+        Assert.Equal("", account.NationalCode);
+#pragma warning restore CS0618
     }
 }

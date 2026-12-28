@@ -252,7 +252,18 @@ public sealed record LinkCode(string Code, DateTimeOffset? ExpiresAt);
 public sealed record VerifiedToken(bool Valid, long UserId);
 
 /// <summary>The player's Baziness account.</summary>
-public sealed record AccountData(long AccountId, string PhoneNumber, string FullName, string NationalCode, bool IsActive);
+/// <param name="AccountId">The account's id.</param>
+/// <param name="PhoneNumber">The phone number they signed in with.</param>
+/// <param name="FullName">Their name, when they gave one.</param>
+/// <param name="NationalCode">Always empty: Baziness no longer shares its users' national ids with games.</param>
+/// <param name="IsActive">False for a suspended account.</param>
+public sealed record AccountData(
+    long AccountId,
+    string PhoneNumber,
+    string FullName,
+    [property: Obsolete("Always empty: Baziness no longer shares its users' national ids with games.")]
+    string NationalCode,
+    bool IsActive);
 
 internal static class PlatformTime
 {

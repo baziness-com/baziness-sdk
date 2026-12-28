@@ -81,6 +81,8 @@ public sealed class Players
     /// </summary>
     public async Task<SignInResult> SessionAsync(long userId, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         lock (_gate)
         {
             if (_cache.TryGetValue(userId, out var node) && node.Value.AccessTokenExpiresAt - DateTimeOffset.UtcNow > MinTokenLife)
@@ -194,11 +196,15 @@ public sealed class Players
     }
 
     /// <summary>The player's Baziness account (phone, name), or null when they have not signed in.</summary>
-    public Task<AccountData?> AccountDataAsync(long userId, CancellationToken cancellationToken = default)
+    public async Task<AccountData?> AccountDataAsync(long userId, CancellationToken cancellationToken = default)
     {
-        return _transport.RequestAsync<AccountData>(
+        var answer = await _transport.RequestAsync<WireAccountData>(
             new RequestSpec("accountData", HttpMethod.Get, $"/client/account-data/{userId}") { Idempotent = true },
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        return answer == null
+            ? null
+            : new AccountData(answer.AccountId, answer.PhoneNumber ?? "", answer.FullName ?? "", "", answer.IsActive);
     }
 
     // ── Low level: one platform call each ─────────────────────────────────────────
@@ -344,6 +350,8 @@ public sealed class Players
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
     private sealed record WireUserAuth(long UserId, string? Token, bool IsLinkedToAccount);
+
+    private sealed record WireAccountData(long AccountId, string? PhoneNumber, string? FullName, bool IsActive);
 
     private sealed record WireLinkCode(string? Code, string? ExpiresAt);
 

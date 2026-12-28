@@ -39,7 +39,8 @@ export interface HubState {
   gameBannerEvents: Array<{ gameBannerId: number; userId: number; eventType: string; clientId: number }>;
   payments: Array<{ pname: string; uid: number; sku: string; token: string; status: string }>;
   coins: Record<string, number>;
-  requests: Array<{ method: string; path: string }>;
+  heartbeats: Array<{ clientId: number; sdk: string; sdkVersion: string }>;
+  requests: Array<{ method: string; path: string; userAgent: string }>;
   fingerprints: Array<{ userId: number; via: 'device' | 'server'; ip?: string; userAgent?: string; deviceModel?: string; osVersion?: string }>;
 }
 
