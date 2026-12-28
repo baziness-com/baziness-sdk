@@ -5,12 +5,12 @@ Yatzy's, and any other JVM server. Same API and behaviour as `@baziness/server`.
 
 ## Install
 
-Download `baziness-sdk-java-2.9.0.jar` from the
-[v2.9.0 GitHub release](https://github.com/baziness-com/baziness-sdk/releases/tag/v2.9.0) and add
+Download `baziness-sdk-java-2.10.0.jar` from the
+[v2.10.0 GitHub release](https://github.com/baziness-com/baziness-sdk/releases/tag/v2.10.0) and add
 it to your server's classpath. The JAR has no runtime dependencies and targets Java 8.
 
 ```bash
-javac -cp baziness-sdk-java-2.9.0.jar YourGameServer.java
+javac -cp baziness-sdk-java-2.10.0.jar YourGameServer.java
 ```
 
 ## Quick start
@@ -73,7 +73,7 @@ was lost (or Pay is older): fall back to the package's price. `consume` still an
 `BAZINESS_PAY_BASE_URL` (or `Builder.payBaseUrl`) overrides the environment's Pay address.
 
 ```bash
-./build.sh           # javac --release 8 → out/baziness-server-2.9.0.jar, then 24 tests (needs Node for the fake platform)
+./build.sh           # javac --release 8 → out/baziness-server-2.10.0.jar, then 24 tests (needs Node for the fake platform)
 ```
 
 ## Heartbeats and alerts (optional)

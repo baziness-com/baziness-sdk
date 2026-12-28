@@ -6,6 +6,8 @@ The project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-29
+
 - **Server SDKs (Java, Node, .NET): heartbeats, so a server that goes down is noticed.** `health.start()`
   (`Health.Start()`) tells Baziness every minute that the server is up (`POST client/heartbeat`). After 5 minutes
   of silence the game's developers get an alert in the admin panel, and on Telegram if they connected it.
