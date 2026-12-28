@@ -6,6 +6,8 @@ The project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-29
+
 - **Server SDKs (Java, Node, .NET): a refused payout says why (breaking).** `coins.add` used to throw
   `add_coin_refused` for every refusal. The code is now `insufficient_game_balance` (your game's own coin
   wallet is short), `unknown_player` or `transaction_id_used`. `add_coin_refused` remains for a platform that

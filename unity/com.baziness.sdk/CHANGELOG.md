@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.0.0] - 2026-12-29
+
+- No change in the Unity SDK: the server SDKs say why coins were refused (a breaking change there), pay many
+  players at once and show a player's coin history, and all SDKs share one version.
+
 ## [2.10.0] - 2026-12-29
 
 - No change in the Unity SDK: the server SDKs added heartbeats and no longer hand out national ids, and all
