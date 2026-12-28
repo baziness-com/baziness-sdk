@@ -31,6 +31,55 @@ Integer bundleId = baziness.offers().get(playerId);                       // you
 baziness.close();                                                // extension destroy()
 ```
 
+## Coins
+
+```java
+try {
+    baziness.coins().add(userId, 50, "match:" + matchId, null);
+} catch (BazinessException e) {
+    if (e.hasCode(BazinessException.INSUFFICIENT_GAME_BALANCE)) alertTheTeam();
+    throw e;   // nothing was paid: do not show the coins
+}
+```
+
+Sent again, the same payout never pays twice: it answers `alreadyCredited`. A refused payout throws, nothing was paid
+by the call, and the code says why:
+
+| Code | What it means |
+| --- | --- |
+| `insufficient_game_balance` | Your game's own coin wallet is short. The same call works once it is topped up. |
+| `unknown_player` | The user id is not one of your game's players. |
+| `transaction_id_used` | The transaction id belongs to another payout. Only possible with ids of your own. |
+| `add_coin_refused` | The platform did not say why. |
+
+**Many players at once**, e.g. the winners of a tournament, up to 500 in one call:
+
+```java
+List<Coins.Payout> payouts = new ArrayList<Coins.Payout>();
+for (Winner w : winners) {
+    payouts.add(new Coins.Payout(w.userId, w.prize, "cup:" + cupId).metadata(Collections.singletonMap("rank", w.rank)));
+}
+for (Coins.PayoutResult r : baziness.coins().addMany(payouts).results) {
+    if (r.status == Coins.PayoutStatus.REFUSED) logger.warn(r.userId + " was not paid: " + r.reason);
+}
+```
+
+When your wallet cannot cover all of them, none is paid (`insufficient_game_balance`). A payout that can never be
+paid is refused in the results and the others are paid. When the call fails without an answer, call it again with
+the same payouts: those paid before answer `ALREADY_PAID` and are not paid again.
+
+**Where a player's coins came from**, newest first:
+
+```java
+Coins.History history = baziness.coins().history(userId, 1, 20, null);   // or Coins.Direction.EARNED / SPENT
+for (Coins.Transaction t : history.items) {
+    // t.change 50, t.date "2026-12-29T10:15:30Z", t.purpose "ClientAddResource", t.label, t.status, t.transactionId
+}
+```
+
+The history shows what happened in your game only, so it does not add up to the balance, which counts the
+player's other games too.
+
 ## The player's install campaign
 
 ```java
@@ -73,7 +122,7 @@ was lost (or Pay is older): fall back to the package's price. `consume` still an
 `BAZINESS_PAY_BASE_URL` (or `Builder.payBaseUrl`) overrides the environment's Pay address.
 
 ```bash
-./build.sh           # javac --release 8 → out/baziness-server-2.10.0.jar, then 24 tests (needs Node for the fake platform)
+./build.sh           # javac --release 8 → out/baziness-server-2.10.0.jar, then 28 tests (needs Node for the fake platform)
 ```
 
 ## Heartbeats and alerts (optional)

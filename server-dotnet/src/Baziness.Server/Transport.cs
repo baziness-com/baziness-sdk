@@ -30,6 +30,9 @@ internal sealed record RequestSpec(string Operation, HttpMethod Method, string P
     public bool Idempotent { get; init; }
 
     public RequestOutcome? Outcome { get; init; }
+
+    /// <summary>The least time one attempt gets, for calls that do a lot of work; the whole call then gets twice that.</summary>
+    public int MinTimeoutMs { get; init; }
 }
 
 /// <summary>Supplies the client token; <c>forceNew</c> after a 401. Set by <see cref="ClientAuth"/>.</summary>
@@ -96,7 +99,7 @@ internal sealed class Transport(string apiBase, HttpOptions options, HttpClient 
 
         try
         {
-            var answer = await SendWithAuthAsync(spec, deadlineAt ?? Now + options.DeadlineMs, cancellationToken).ConfigureAwait(false);
+            var answer = await SendWithAuthAsync(spec, deadlineAt ?? Now + Math.Max(options.DeadlineMs, 2 * spec.MinTimeoutMs), cancellationToken).ConfigureAwait(false);
             _breaker.Succeeded(spec.Operation);
             return answer;
         }
@@ -133,9 +136,10 @@ internal sealed class Transport(string apiBase, HttpOptions options, HttpClient 
         if (answer.Status is >= 200 and < 300)
             return answer.Text;
 
-        var code = ErrorCode(answer.Text);
+        var (code, detail) = ErrorOf(answer.Text);
+        var reason = detail == null ? code : $"{code}: {detail}";
         throw new BazinessException(
-            $"{spec.Operation}: HTTP {answer.Status}{(code == null ? "" : $" ({code})")}",
+            $"{spec.Operation}: HTTP {answer.Status}{(reason == null ? "" : $" ({reason})")}",
             spec.Operation, answer.Status, code);
     }
 
@@ -196,7 +200,7 @@ internal sealed class Transport(string apiBase, HttpOptions options, HttpClient 
                 throw new BazinessException($"{spec.Operation}: deadline exceeded", spec.Operation);
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(options.TimeoutMs, remaining)));
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(Math.Max(options.TimeoutMs, spec.MinTimeoutMs), remaining)));
 
             using var request = new HttpRequestMessage(spec.Method, $"{apiBase}{spec.Path}");
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -226,31 +230,33 @@ internal sealed class Transport(string apiBase, HttpOptions options, HttpClient 
         return delta is null ? null : TimeSpan.FromMilliseconds(Math.Min(delta.Value.TotalMilliseconds, 30000));
     }
 
-    private static string? ErrorCode(string text)
+    // The platform's error code, and the text beside it when that says more.
+    private static (string? Code, string? Detail) ErrorOf(string text)
     {
         if (string.IsNullOrEmpty(text))
-            return null;
+            return default;
 
         try
         {
             using var body = JsonDocument.Parse(text);
             if (body.RootElement.ValueKind != JsonValueKind.Object)
-                return null;
+                return default;
 
-            foreach (var name in new[] { "error", "message", "title" })
-            {
-                if (body.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String &&
-                    !string.IsNullOrWhiteSpace(value.GetString()))
-                    return value.GetString()!.Trim();
-            }
-
-            return null;
+            var code = Text(body.RootElement, "code");
+            var error = Text(body.RootElement, "error") ?? Text(body.RootElement, "message") ?? Text(body.RootElement, "title");
+            return code == null ? (error, null) : (code, error == code ? null : error);
         }
         catch (JsonException)
         {
             // Not JSON: a short plain-text body is the reason itself.
-            return text.Length <= 200 && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
+            return text.Length <= 200 && !string.IsNullOrWhiteSpace(text) ? (text.Trim(), null) : default;
         }
+
+        static string? Text(JsonElement body, string name) =>
+            body.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String &&
+            !string.IsNullOrWhiteSpace(value.GetString())
+                ? value.GetString()!.Trim()
+                : null;
     }
 
     private static bool WasNotSent(Exception error) =>

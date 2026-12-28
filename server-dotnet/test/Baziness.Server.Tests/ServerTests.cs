@@ -460,9 +460,8 @@ public class ServerTests(FakeHub hub) : IClassFixture<FakeHub>, IAsyncLifetime
         Assert.Equal(new AddCoinsResult(50, false, Coins.TransactionIdFor(player.UserId, 50, "match:17")), paid);
         await baziness.Coins.AddAsync(player.UserId, 20, "match:18", new { source = "match_win", matchId = 18 });
 
-        // A later call for the same payout is refused, never paid twice.
-        var error = await Assert.ThrowsAsync<BazinessException>(() => baziness.Coins.AddAsync(player.UserId, 50, "match:17"));
-        Assert.Equal(BazinessErrorCodes.AddCoinRefused, error.Code);
+        // A later call for the same payout never pays twice: the player already has the coins.
+        Assert.Equal(paid with { Credited = null, AlreadyCredited = true }, await baziness.Coins.AddAsync(player.UserId, 50, "match:17"));
         Assert.Equal(70, await baziness.Coins.BalanceAsync(player.UserId));
     }
 
@@ -489,9 +488,114 @@ public class ServerTests(FakeHub hub) : IClassFixture<FakeHub>, IAsyncLifetime
 
         var error = await Assert.ThrowsAsync<BazinessException>(() => baziness.Coins.AddAsync(player.UserId, 500, "tutorial"));
 
-        Assert.Equal(BazinessErrorCodes.AddCoinRefused, error.Code);
+        Assert.Equal(BazinessErrorCodes.InsufficientGameBalance, error.Code);
+        Assert.Contains("wallet does not hold enough", error.Message);
         Assert.Equal(0, await baziness.Coins.BalanceAsync(player.UserId));
         Assert.Equal(100, (await baziness.Coins.AddAsync(player.UserId, 100, "small")).Credited);
+    }
+
+    [Fact]
+    public async Task Says_why_a_payout_was_refused()
+    {
+        var baziness = hub.Sdk();
+        var player = await baziness.Players.SignInAsync(Device);
+        await baziness.Coins.AddWithTransactionIdAsync(player.UserId, 50, "mine-1");
+
+        Assert.Equal(BazinessErrorCodes.TransactionIdUsed, (await Assert.ThrowsAsync<BazinessException>(
+            () => baziness.Coins.AddWithTransactionIdAsync(player.UserId, 60, "mine-1"))).Code);
+        Assert.Equal(BazinessErrorCodes.UnknownPlayer, (await Assert.ThrowsAsync<BazinessException>(
+            () => baziness.Coins.AddAsync(1, 60, "x"))).Code);
+
+        // A platform that gives no reason (before 3.0).
+        await hub.Control("fail", new { path = "/api/client/add-coin", status = 400, times = 1, error = "add resource failed" });
+        Assert.Equal(BazinessErrorCodes.AddCoinRefused, (await Assert.ThrowsAsync<BazinessException>(
+            () => baziness.Coins.AddAsync(player.UserId, 5, "y"))).Code);
+        Assert.Equal(50, await baziness.Coins.BalanceAsync(player.UserId));
+    }
+
+    [Fact]
+    public async Task Pays_many_players_at_once_and_only_once()
+    {
+        var baziness = hub.Sdk();
+        var payouts = new List<CoinPayout>();
+        for (var i = 0; i < 3; i++)
+        {
+            var winner = await baziness.Players.SignInAsync(Device with { DeviceId = $"winner-{i}" });
+            payouts.Add(new CoinPayout(winner.UserId, 100 - i * 10, "cup:7") { Metadata = new { rank = i + 1 } });
+        }
+
+        var first = await baziness.Coins.AddManyAsync([.. payouts, new CoinPayout(1, 5, "cup:7")]);
+        Assert.Equal((3, 270L), (first.PaidCount, first.PaidAmount));
+        Assert.Equal(new CoinPayoutResult(payouts[0].UserId, 100, Coins.TransactionIdFor(payouts[0].UserId, 100, "cup:7"),
+            CoinPayoutStatus.Paid, null), first.Results[0]);
+        Assert.Equal((CoinPayoutStatus.Refused, BazinessErrorCodes.UnknownPlayer), (first.Results[3].Status, first.Results[3].Reason));
+
+        var again = await baziness.Coins.AddManyAsync(payouts);
+        Assert.Equal(0, again.PaidCount);
+        Assert.All(again.Results, r => Assert.Equal(CoinPayoutStatus.AlreadyPaid, r.Status));
+        Assert.Equal(80, await baziness.Coins.BalanceAsync(payouts[2].UserId));
+    }
+
+    [Fact]
+    public async Task Pays_all_of_a_payout_or_nothing_and_survives_a_lost_answer()
+    {
+        var baziness = hub.Sdk();
+        var a = await baziness.Players.SignInAsync(Device with { DeviceId = "a" });
+        var b = await baziness.Players.SignInAsync(Device with { DeviceId = "b" });
+        CoinPayout[] payouts = [new(a.UserId, 60, "cup:8"), new(b.UserId, 60, "cup:8")];
+
+        await hub.Control("client-wallet", new { clientId = 12, balance = 100 });
+        var error = await Assert.ThrowsAsync<BazinessException>(() => baziness.Coins.AddManyAsync(payouts));
+        Assert.Equal(BazinessErrorCodes.InsufficientGameBalance, error.Code);
+        Assert.Equal(0, await baziness.Coins.BalanceAsync(a.UserId));
+
+        await hub.Control("client-wallet", new { clientId = 12, balance = 120 });
+        await hub.Control("drop-after-credit", new { times = 1 });
+        var paid = await baziness.Coins.AddManyAsync(payouts);
+        Assert.All(paid.Results, r => Assert.Equal(CoinPayoutStatus.AlreadyPaid, r.Status));
+        Assert.Equal(60, await baziness.Coins.BalanceAsync(b.UserId));
+    }
+
+    [Fact]
+    public async Task Checks_a_list_of_payouts_before_sending_it()
+    {
+        var coins = hub.Sdk().Coins;
+        Assert.Empty((await coins.AddManyAsync([])).Results);
+
+        async Task Refuses(string message, params CoinPayout[] payouts) =>
+            Assert.Contains(message, (await Assert.ThrowsAsync<ArgumentException>(() => coins.AddManyAsync(payouts))).Message);
+
+        await Refuses("at most 500", Enumerable.Range(1, 501).Select(i => new CoinPayout(i, 1, "x")).ToArray());
+        await Refuses("positive", new CoinPayout(1, 0, "x"));
+        await Refuses("GrantKey", new CoinPayout(1, 1));
+        await Refuses("appears twice", new CoinPayout(1, 1, "x"), new CoinPayout(1, 1, "x"));
+
+        // What only the platform checks keeps its explanation.
+        var error = await Assert.ThrowsAsync<BazinessException>(
+            () => coins.AddManyAsync([new CoinPayout(1, 1) { TransactionId = new string('x', 61) }]));
+        Assert.Contains("invalid_payouts: payout 1 needs", error.Message);
+    }
+
+    [Fact]
+    public async Task Shows_where_a_players_coins_came_from()
+    {
+        var baziness = hub.Sdk();
+        var player = await baziness.Players.SignInAsync(Device);
+        await baziness.Coins.AddAsync(player.UserId, 50, "match:17");
+        await baziness.Coins.AddAsync(player.UserId, 20, "match:18");
+        await hub.Control("spend-coins", new { userId = player.UserId, amount = 30, label = "Gift card" });
+
+        var history = await baziness.Coins.HistoryAsync(player.UserId, pageSize: 2);
+        Assert.Equal((1, 2, 3, 2), (history.Page, history.PageSize, history.TotalCount, history.TotalPages));
+        Assert.Equal((-30, "UserPurchaseItem", "Gift card", null),
+            (history.Items[0].Change, history.Items[0].Purpose, history.Items[0].Label, history.Items[0].TransactionId));
+        Assert.Equal((20, "ClientAddResource", Coins.TransactionIdFor(player.UserId, 20, "match:18")),
+            (history.Items[1].Change, history.Items[1].Purpose, history.Items[1].TransactionId));
+        Assert.InRange(history.Items[0].Date, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
+
+        Assert.Equal(50, Assert.Single((await baziness.Coins.HistoryAsync(player.UserId, 2, 1, CoinDirection.Earned)).Items).Change);
+        Assert.Equal(-30, Assert.Single((await baziness.Coins.HistoryAsync(player.UserId, direction: CoinDirection.Spent)).Items).Change);
+        Assert.Equal(403, (await Assert.ThrowsAsync<BazinessException>(() => baziness.Coins.HistoryAsync(1))).Status);
     }
 
     [Fact]

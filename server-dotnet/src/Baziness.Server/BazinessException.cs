@@ -28,8 +28,21 @@ public static class BazinessErrorCodes
     public const string AccountSuspended = "account_suspended";
 
     /// <summary>
-    /// <see cref="Coins.AddAsync"/>: the platform refused the payout. Your game's coin wallet may be short of
-    /// coins, or this transaction id was already paid by an earlier call (the platform does not say which).
+    /// Coins: your game's own coin wallet does not hold enough. Nothing was paid; the same call works once it is
+    /// topped up.
+    /// </summary>
+    public const string InsufficientGameBalance = "insufficient_game_balance";
+
+    /// <summary>
+    /// Coins: the transaction id belongs to another payout (another player or amount). Only with ids of your own.
+    /// </summary>
+    public const string TransactionIdUsed = "transaction_id_used";
+
+    /// <summary>Coins: the user id is not one of your game's players.</summary>
+    public const string UnknownPlayer = "unknown_player";
+
+    /// <summary>
+    /// <see cref="Coins.AddAsync"/>: the platform refused the payout without saying why. Nothing was paid by this call.
     /// </summary>
     public const string AddCoinRefused = "add_coin_refused";
 }

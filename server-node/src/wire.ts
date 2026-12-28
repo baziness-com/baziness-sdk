@@ -41,6 +41,24 @@ export interface WireResource {
   amount: number;
 }
 
+export interface WireCoinTransaction {
+  id: number;
+  change: number;
+  date: string;
+  purpose: string;
+  label: string | null;
+  status: string;
+  transactionId: string | null;
+}
+
+export interface WireCoinHistory {
+  items: WireCoinTransaction[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+}
+
 export interface WireAccountData {
   accountId: number;
   phoneNumber: string;

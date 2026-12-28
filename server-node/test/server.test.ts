@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { BazinessError, BazinessServer, SDK_VERSION, stableEventId, transactionIdFor } from '../src/index.js';
+import { BazinessError, BazinessServer, ErrorCodes, SDK_VERSION, stableEventId, transactionIdFor } from '../src/index.js';
 import { control, fake, sdk, type FakeHub, type HubState } from './fakeHub.js';
 
 let hub: FakeHub;
@@ -249,8 +249,8 @@ describe('coins', () => {
     const paid = await baziness.coins.add({ userId, amount: 50, grantKey: 'match:17' });
     assert.deepEqual(paid, { credited: 50, alreadyCredited: false, transactionId: transactionIdFor(userId, 50, 'match:17') });
     await baziness.coins.add({ userId, amount: 20, grantKey: 'match:18' });
-    // A later call for the same payout is refused, never paid twice.
-    await assert.rejects(baziness.coins.add({ userId, amount: 50, grantKey: 'match:17' }), { code: 'add_coin_refused' });
+    // A later call for the same payout never pays twice: the player already has the coins.
+    assert.deepEqual(await baziness.coins.add({ userId, amount: 50, grantKey: 'match:17' }), { ...paid, credited: null, alreadyCredited: true });
     assert.equal(await baziness.coins.balance(userId), 70);
   });
 
@@ -269,11 +269,82 @@ describe('coins', () => {
     await control(hub, 'client-wallet', { clientId: 12, balance: 130 });
     await assert.rejects(baziness.coins.add({ userId, amount: 500, grantKey: 'tutorial' }), (error: unknown) => {
       assert.ok(error instanceof BazinessError);
-      assert.equal(error.code, 'add_coin_refused');
+      assert.equal(error.code, ErrorCodes.insufficientGameBalance);
+      assert.match(error.message, /wallet does not hold enough/);
       return true;
     });
     assert.equal(await baziness.coins.balance(userId), 0);
     assert.equal((await baziness.coins.add({ userId, amount: 100, grantKey: 'small' })).credited, 100);
+  });
+
+  it('says why a payout was refused', async () => {
+    const { baziness } = sdk(hub);
+    const { userId } = await baziness.players.signIn(device);
+    await baziness.coins.add({ userId, amount: 50, transactionId: 'mine-1' });
+    await assert.rejects(baziness.coins.add({ userId, amount: 60, transactionId: 'mine-1' }), { code: ErrorCodes.transactionIdUsed });
+    await assert.rejects(baziness.coins.add({ userId: 1, amount: 60, grantKey: 'x' }), { code: ErrorCodes.unknownPlayer });
+    // A platform that gives no reason (before 3.0).
+    await control(hub, 'fail', { path: '/api/client/add-coin', status: 400, times: 1, error: 'add resource failed' });
+    await assert.rejects(baziness.coins.add({ userId, amount: 5, grantKey: 'y' }), { code: ErrorCodes.addCoinRefused });
+    assert.equal(await baziness.coins.balance(userId), 50);
+  });
+
+  it('pays many players at once, and only once', async () => {
+    const { baziness } = sdk(hub);
+    const winners = await Promise.all([1, 2, 3].map((i) => baziness.players.signIn({ ...device, deviceId: `winner-${i}` })));
+    const payouts = winners.map(({ userId }, i) => ({ userId, amount: 100 - i * 10, grantKey: 'cup:7', metadata: { rank: i + 1 } }));
+    const first = await baziness.coins.addMany([...payouts, { userId: 1, amount: 5, grantKey: 'cup:7' }]);
+    assert.deepEqual([first.paidCount, first.paidAmount], [3, 270]);
+    assert.deepEqual(first.results[0], { userId: winners[0]!.userId, amount: 100, transactionId: transactionIdFor(winners[0]!.userId, 100, 'cup:7'), status: 'paid', reason: null });
+    assert.deepEqual([first.results[3]!.status, first.results[3]!.reason], ['refused', ErrorCodes.unknownPlayer]);
+
+    const again = await baziness.coins.addMany(payouts);
+    assert.deepEqual([again.paidCount, again.results.map((r) => r.status)], [0, ['already_paid', 'already_paid', 'already_paid']]);
+    assert.equal(await baziness.coins.balance(winners[2]!.userId), 80);
+  });
+
+  it('pays all of a payout or nothing, and survives a lost answer', async () => {
+    const { baziness } = sdk(hub);
+    const [a, b] = await Promise.all(['a', 'b'].map((deviceId) => baziness.players.signIn({ ...device, deviceId })));
+    const payouts = [a!, b!].map(({ userId }) => ({ userId, amount: 60, grantKey: 'cup:8' }));
+    await control(hub, 'client-wallet', { clientId: 12, balance: 100 });
+    await assert.rejects(baziness.coins.addMany(payouts), { code: ErrorCodes.insufficientGameBalance });
+    assert.equal(await baziness.coins.balance(a!.userId), 0);
+
+    await control(hub, 'client-wallet', { clientId: 12, balance: 120 });
+    await control(hub, 'drop-after-credit', { times: 1 });
+    const paid = await baziness.coins.addMany(payouts);
+    assert.deepEqual(paid.results.map((r) => r.status), ['already_paid', 'already_paid']);
+    assert.equal(await baziness.coins.balance(b!.userId), 60);
+  });
+
+  it('checks a list of payouts before sending it', async () => {
+    const { baziness } = sdk(hub);
+    assert.deepEqual(await baziness.coins.addMany([]), { paidCount: 0, paidAmount: 0, results: [] });
+    await assert.rejects(baziness.coins.addMany(Array.from({ length: 501 }, (_, i) => ({ userId: i, amount: 1, grantKey: 'x' }))), /at most 500/);
+    await assert.rejects(baziness.coins.addMany([{ userId: 1, amount: 0, grantKey: 'x' }]), /positive/);
+    await assert.rejects(baziness.coins.addMany([{ userId: 1, amount: 1 }]), /grantKey/);
+    await assert.rejects(baziness.coins.addMany([{ userId: 1, amount: 1, grantKey: 'x' }, { userId: 1, amount: 1, grantKey: 'x' }]), /appears twice/);
+    // What only the platform checks keeps its explanation.
+    await assert.rejects(baziness.coins.addMany([{ userId: 1, amount: 1, transactionId: 'x'.repeat(61) }]), /invalid_payouts: payout 1 needs/);
+  });
+
+  it('shows where a player\'s coins came from', async () => {
+    const { baziness } = sdk(hub);
+    const { userId } = await baziness.players.signIn(device);
+    await baziness.coins.add({ userId, amount: 50, grantKey: 'match:17' });
+    await baziness.coins.add({ userId, amount: 20, grantKey: 'match:18' });
+    await control(hub, 'spend-coins', { userId, amount: 30, label: 'Gift card' });
+    const history = await baziness.coins.history(userId, { pageSize: 2 });
+    assert.deepEqual([history.page, history.pageSize, history.totalCount, history.totalPages], [1, 2, 3, 2]);
+    assert.deepEqual(history.items.map((t) => [t.change, t.purpose, t.label, t.transactionId]), [
+      [-30, 'UserPurchaseItem', 'Gift card', null],
+      [20, 'ClientAddResource', null, transactionIdFor(userId, 20, 'match:18')],
+    ]);
+    assert.ok(history.items[0]!.date instanceof Date && Date.now() - history.items[0]!.date.getTime() < 60_000);
+    assert.deepEqual((await baziness.coins.history(userId, { direction: 'earned', page: 2, pageSize: 1 })).items.map((t) => t.change), [50]);
+    assert.deepEqual((await baziness.coins.history(userId, { direction: 'spent' })).items.map((t) => t.change), [-30]);
+    await assert.rejects(baziness.coins.history(1), { status: 403 });
   });
 
   it('insists on an idempotency key', async () => {

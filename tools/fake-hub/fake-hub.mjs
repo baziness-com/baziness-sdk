@@ -10,6 +10,7 @@
 // POST /__control/expire-client-tokens, POST /__control/link-code {userId, targetClientId?},
 // POST /__control/offer {playerId, bundleId}, POST /__control/referral-rewards {userId, count},
 // POST /__control/client-wallet {clientId, balance}, POST /__control/drop-after-credit {times},
+// POST /__control/spend-coins {userId, amount, label?} (a purchase in the Baziness shop),
 // POST /__control/click {linkCode, clickId?, utmSource?, utmMedium?, utmCampaign?, ip?} (a campaign
 // link click for fingerprint attribution), POST /__control/pay-payment {uid, sku, pname?, status?},
 // POST /__control/drop-after-consume {times}, GET /__control/state.
@@ -40,9 +41,10 @@ function freshState() {
     userTokens: new Map(), // token → { userId, expiresAt }
     linkCodes: new Map(), // code → { userId, expiresAt, consumed, targetClientId }
     coins: new Map(), // userId → balance
-    credited: new Set(), // transactionIds
+    credited: new Map(), // transactionId → { userId, amount }
+    coinHistory: [], // { userId, id, change, date, purpose, label, status, transactionId }
     clientWallets: new Map(), // clientId → coins left to pay out (no entry: unlimited)
-    dropAfterCredit: 0, // add-coin calls that credit and then lose their answer
+    dropAfterCredit: 0, // add-coin and add-coins calls that credit and then lose their answer
     purchases: [],
     serverEvents: [],
     deviceEvents: [],
@@ -134,6 +136,13 @@ function sendJson(res, status, body) {
 }
 
 const fail = (res, status, error) => sendJson(res, status, { success: false, error });
+// Coins that were not paid: the message is the platform's old one, the code says why.
+const refuseCoins = (res, code, error = 'add resource failed') => sendJson(res, 400, { success: false, error, code });
+
+function recordCoins(userId, change, purpose, { label = null, transactionId = null } = {}) {
+  state.coins.set(userId, (state.coins.get(userId) ?? 0) + change);
+  state.coinHistory.push({ userId, id: state.coinHistory.length + 1, change, date: new Date().toISOString().replace('Z', '+00:00'), purpose, label, status: 'success', transactionId });
+}
 
 function bearer(req) {
   const header = req.headers.authorization ?? '';
@@ -253,6 +262,10 @@ async function handle(req, res) {
   }
   if (path === '/__control/client-wallet') {
     state.clientWallets.set(body.clientId, body.balance);
+    return sendJson(res, 200, { ok: true });
+  }
+  if (path === '/__control/spend-coins') {
+    recordCoins(body.userId, -body.amount, 'UserPurchaseItem', { label: body.label ?? null });
     return sendJson(res, 200, { ok: true });
   }
   if (path === '/__control/drop-after-credit') {
@@ -395,6 +408,17 @@ async function handle(req, res) {
     const user = state.users.get(Number(userId));
     return user && user.clientId === clientId ? user : null;
   };
+  // Why this payout can never be paid (again), or null.
+  const coinRefusal = ({ userId, amount, transactionId }) => {
+    const earlier = state.credited.get(transactionId);
+    if (earlier) return earlier.userId === userId && earlier.amount === amount ? 'already_paid' : 'transaction_id_used';
+    return ownUser(userId) ? null : 'unknown_player';
+  };
+  const creditCoins = ({ userId, amount, transactionId }) => {
+    if (state.clientWallets.has(clientId)) state.clientWallets.set(clientId, state.clientWallets.get(clientId) - amount);
+    state.credited.set(transactionId, { userId, amount });
+    recordCoins(userId, amount, 'ClientAddResource', { transactionId });
+  };
 
   if (path === '/api/client/heartbeat' && req.method === 'POST') {
     state.heartbeats.push({ clientId, sdk: body.sdk, sdkVersion: body.sdkVersion });
@@ -440,21 +464,71 @@ async function handle(req, res) {
     return sendJson(res, 200, user ? { userId: user.userId, isValid: true } : { userId: 0, isValid: false });
   }
   if (path === '/api/client/add-coin' && req.method === 'POST') {
-    const user = ownUser(body.userId);
-    if (!user) return fail(res, 400, 'user does not belong to this client');
-    // Like the hub, every refusal reads the same: already paid, or the game's wallet is short.
-    if (state.credited.has(body.transactionId)) return fail(res, 400, 'add resource failed');
+    const refusal = coinRefusal(body);
+    if (refusal) return refuseCoins(res, refusal);
     const wallet = state.clientWallets.get(clientId);
-    if (wallet !== undefined && wallet < body.amount) return fail(res, 400, 'add resource failed');
-    if (wallet !== undefined) state.clientWallets.set(clientId, wallet - body.amount);
-    state.credited.add(body.transactionId);
-    state.coins.set(user.userId, (state.coins.get(user.userId) ?? 0) + body.amount);
+    if (wallet !== undefined && wallet < body.amount) return refuseCoins(res, 'insufficient_game_balance');
+    creditCoins(body);
     if (state.dropAfterCredit > 0) {
       state.dropAfterCredit--;
       return req.socket.destroy();
     }
     // Like the hub: the answer carries the amount credited, not the new balance.
     return sendJson(res, 200, { resourceId: 1, amount: body.amount });
+  }
+  if (path === '/api/client/add-coins' && req.method === 'POST') {
+    const payouts = body.payouts ?? [];
+    if (payouts.length < 1 || payouts.length > 500) return refuseCoins(res, 'invalid_payouts', 'send 1 to 500 payouts');
+    const ids = new Set();
+    for (const [i, payout] of payouts.entries()) {
+      const problem = !(payout.amount > 0) ? 'needs an amount above zero'
+        : !payout.transactionId || payout.transactionId.length > 60 ? 'needs a transactionId of at most 60 characters'
+          : ids.has(payout.transactionId) ? 'repeats the transactionId of another one' : null;
+      if (problem) return refuseCoins(res, 'invalid_payouts', `payout ${i + 1} ${problem}`);
+      ids.add(payout.transactionId);
+    }
+    const refusals = payouts.map(coinRefusal);
+    const payable = payouts.filter((_, i) => refusals[i] === null);
+    const paidAmount = payable.reduce((sum, payout) => sum + payout.amount, 0);
+    const wallet = state.clientWallets.get(clientId);
+    // All of them or none.
+    if (wallet !== undefined && wallet < paidAmount) return refuseCoins(res, 'insufficient_game_balance', 'insufficient_game_balance');
+    payable.forEach(creditCoins);
+    if (state.dropAfterCredit > 0) {
+      state.dropAfterCredit--;
+      return req.socket.destroy();
+    }
+    return sendJson(res, 200, {
+      paidCount: payable.length,
+      paidAmount,
+      results: payouts.map(({ transactionId, userId, amount }, i) => ({
+        transactionId,
+        userId,
+        amount,
+        status: refusals[i] === null ? 'paid' : refusals[i] === 'already_paid' ? 'already_paid' : 'refused',
+        reason: refusals[i] === 'already_paid' ? null : refusals[i],
+      })),
+    });
+  }
+  match = path.match(/^\/api\/client\/coin-history\/(\d+)$/);
+  if (match && req.method === 'GET') {
+    const user = ownUser(match[1]);
+    if (!user) return fail(res, 403, 'access denied');
+    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
+    const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get('pageSize') ?? 20)));
+    const credit = url.searchParams.get('credit');
+    const all = state.coinHistory
+      .filter((t) => t.userId === user.userId && (credit === null || (credit === 'true') === t.change > 0))
+      .reverse();
+    const totalPages = Math.ceil(all.length / pageSize);
+    return sendJson(res, 200, {
+      items: all.slice((page - 1) * pageSize, page * pageSize).map(({ userId, ...item }) => item),
+      totalCount: all.length,
+      page,
+      pageSize,
+      lastPage: totalPages,
+      totalPages,
+    });
   }
   match = path.match(/^\/api\/client\/get-coin\/(\d+)$/);
   if (match && req.method === 'GET') {

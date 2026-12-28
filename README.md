@@ -69,9 +69,9 @@ names, phone lookup, offers, referral rewards, campaign link clicks and fingerpr
 
 ```bash
 ./scripts/test-all.sh                                 # all five SDKs
-cd server-node && npm ci && npm test                 # 50 tests
-cd server-java && ./build.sh                          # 24 tests, Java 8 jar in out/
-cd server-dotnet && ./build.sh                        # 55 tests, NuGet package in out/
+cd server-node && npm ci && npm test                 # 55 tests
+cd server-java && ./build.sh                          # 28 tests, Java 8 jar in out/
+cd server-dotnet && ./build.sh                        # 61 tests, NuGet package in out/
 cd web && npm ci && npm test && npm run build         # 22 tests, dist/ + dist/baziness.global.js
 cd unity/tests/Baziness.Core.Tests && ./run-tests.sh  # 13 tests of the engine-free core (C# 9)
 ```

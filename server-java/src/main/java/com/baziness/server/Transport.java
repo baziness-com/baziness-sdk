@@ -35,6 +35,8 @@ final class Transport {
         boolean expectJson = true;
         /** Stream the body (see {@link #once}); client-token calls always are. */
         boolean streamed;
+        /** The least time one attempt gets, for calls that do a lot of work; the whole call then gets twice that. */
+        int minTimeoutMs;
         /** Set when an attempt's outcome was unknown (timeout, 500, 504) and the call was sent again. */
         boolean resentAfterUnknownOutcome;
 
@@ -49,6 +51,11 @@ final class Transport {
 
         Call noJson() {
             expectJson = false;
+            return this;
+        }
+
+        Call atLeast(int timeoutMs) {
+            minTimeoutMs = timeoutMs;
             return this;
         }
 
@@ -94,7 +101,7 @@ final class Transport {
     }
 
     Object request(Call call) {
-        return request(call, System.currentTimeMillis() + options.deadlineMs);
+        return request(call, System.currentTimeMillis() + Math.max(options.deadlineMs, 2L * call.minTimeoutMs));
     }
 
     Object request(Call call, long deadlineAt) {
@@ -139,9 +146,10 @@ final class Transport {
                 throw new BazinessException(call.operation + ": the platform sent invalid JSON", call.operation, answer.status, null);
             }
         }
-        String code = errorCode(answer.text);
-        throw new BazinessException(call.operation + ": HTTP " + answer.status + (code != null ? " (" + code + ")" : ""),
-                call.operation, answer.status, code);
+        String[] error = errorOf(answer.text);
+        String reason = error[1] == null ? error[0] : error[0] + ": " + error[1];
+        throw new BazinessException(call.operation + ": HTTP " + answer.status + (reason != null ? " (" + reason + ")" : ""),
+                call.operation, answer.status, error[0]);
     }
 
     private Answer withRetries(Call call, long deadlineAt, String token) {
@@ -193,7 +201,7 @@ final class Transport {
         acquire(call, remaining);
         HttpURLConnection connection = null;
         try {
-            int timeout = (int) Math.max(1, Math.min(options.timeoutMs, remaining));
+            int timeout = (int) Math.max(1, Math.min(Math.max(options.timeoutMs, call.minTimeoutMs), remaining));
             connection = (HttpURLConnection) new URL(apiBase + call.path).openConnection();
             connection.setRequestMethod(call.method);
             connection.setConnectTimeout(timeout);
@@ -293,22 +301,29 @@ final class Transport {
         }
     }
 
-    private static String errorCode(String text) {
+    /** The platform's error code, and the text beside it when that says more. Either may be null. */
+    private static String[] errorOf(String text) {
         if (text == null || text.trim().isEmpty()) {
-            return null;
+            return new String[]{null, null};
         }
         try {
             Map<String, Object> body = Json.object(Json.parse(text));
-            for (String key : new String[]{"error", "message", "title"}) {
-                String value = Json.string(body, key);
-                if (value != null && !value.trim().isEmpty()) {
-                    return value.trim();
-                }
-            }
-            return null;
+            String code = firstText(body, "code");
+            String error = firstText(body, "error", "message", "title");
+            return code == null ? new String[]{error, null} : new String[]{code, code.equals(error) ? null : error};
         } catch (IllegalArgumentException e) {
-            return text.length() <= 200 ? text.trim() : null;
+            return new String[]{text.length() <= 200 ? text.trim() : null, null};
         }
+    }
+
+    private static String firstText(Map<String, Object> body, String... keys) {
+        for (String key : keys) {
+            String value = Json.string(body, key);
+            if (value != null && !value.trim().isEmpty()) {
+                return value.trim();
+            }
+        }
+        return null;
     }
 
     private static long retryAfter(String header) {

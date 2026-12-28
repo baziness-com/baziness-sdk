@@ -58,6 +58,52 @@ services.AddSingleton(provider =>
 `BazinessServer` is `IAsyncDisposable`, so the container sends the remaining analytics when it shuts down.
 Every call that goes to the network takes an optional `CancellationToken`.
 
+## Coins
+
+```csharp
+try
+{
+    await baziness.Coins.AddAsync(userId, 50, $"match:{matchId}");
+}
+catch (BazinessException e) when (e.Code == BazinessErrorCodes.InsufficientGameBalance)
+{
+    AlertTheTeam();
+    throw;   // nothing was paid: do not show the coins
+}
+```
+
+Sent again, the same payout never pays twice: it answers `AlreadyCredited`. A refused payout throws, nothing was paid
+by the call, and the code says why:
+
+| Code | What it means |
+| --- | --- |
+| `insufficient_game_balance` | Your game's own coin wallet is short. The same call works once it is topped up. |
+| `unknown_player` | The user id is not one of your game's players. |
+| `transaction_id_used` | The transaction id belongs to another payout. Only possible with ids of your own. |
+| `add_coin_refused` | The platform did not say why. |
+
+**Many players at once**, e.g. the winners of a tournament, up to 500 in one call:
+
+```csharp
+var paid = await baziness.Coins.AddManyAsync(winners.Select(w =>
+    new CoinPayout(w.UserId, w.Prize, $"cup:{cupId}") { Metadata = new { rank = w.Rank } }).ToList());
+var refused = paid.Results.Where(r => r.Status == CoinPayoutStatus.Refused);   // r.Reason says why
+```
+
+When your wallet cannot cover all of them, none is paid (`insufficient_game_balance`). A payout that can never be
+paid is refused in the results and the others are paid. When the call fails without an answer, call it again with
+the same payouts: those paid before answer `CoinPayoutStatus.AlreadyPaid` and are not paid again.
+
+**Where a player's coins came from**, newest first:
+
+```csharp
+var history = await baziness.Coins.HistoryAsync(userId, page: 1, pageSize: 20);   // direction: CoinDirection.Earned / Spent
+foreach (var t in history.Items) { /* t.Change 50, t.Date, t.Purpose "ClientAddResource", t.Label, t.Status, t.TransactionId */ }
+```
+
+The history shows what happened in your game only, so it does not add up to the balance, which counts the
+player's other games too.
+
 ## The player's install campaign
 
 ```csharp
@@ -127,7 +173,7 @@ link code is not an error (`LinkCodeRejected`), analytics never throws, and the 
 within a 15-second budget per call.
 
 ```bash
-./build.sh           # 55 tests against the shared fake platform (needs Node), then out/Baziness.Server.<version>.nupkg
+./build.sh           # 61 tests against the shared fake platform (needs Node), then out/Baziness.Server.<version>.nupkg
 ```
 
 ## Sponsor ads

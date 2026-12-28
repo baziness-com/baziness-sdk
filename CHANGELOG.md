@@ -6,6 +6,28 @@ The project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **Server SDKs (Java, Node, .NET): a refused payout says why (breaking).** `coins.add` used to throw
+  `add_coin_refused` for every refusal. The code is now `insufficient_game_balance` (your game's own coin
+  wallet is short), `unknown_player` or `transaction_id_used`. `add_coin_refused` remains for a platform that
+  gives no reason.
+- **Server SDKs: a payout that was paid before is an answer, not an error (breaking).** `coins.add` with the same
+  grant key returns `alreadyCredited`, whichever call paid it. Before, it threw unless a retry of the same call
+  had paid it.
+- **Server SDKs: pay up to 500 players in one call.** `coins.addMany` (`AddManyAsync`) pays all of them or, when
+  your wallet cannot cover them, none. Every payout has its own grant key and its own result, so the call is safe
+  to repeat: nobody is paid twice.
+- **Server SDKs: a player's coin history.** `coins.history` (`HistoryAsync`) shows where the coins of a player came
+  from in your game and what they were spent on, page by page, newest first.
+- Server SDKs: the message of a `BazinessError` (`BazinessException`) also carries the platform's explanation when
+  there is one beside the code.
+- No change in the web and Unity SDKs: they share one version.
+
+**Upgrading a server from 2.x**
+
+1. Where you catch `add_coin_refused`, also handle `insufficient_game_balance`, `unknown_player` and
+   `transaction_id_used`: 3.0 throws those instead.
+2. If you treated `add_coin_refused` as "probably paid before", remove that: look at `alreadyCredited`.
+
 ## [2.10.0] - 2026-12-29
 
 - **Server SDKs (Java, Node, .NET): heartbeats, so a server that goes down is noticed.** `health.start()`

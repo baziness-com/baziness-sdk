@@ -10,10 +10,13 @@ public class BazinessException extends RuntimeException {
 
     public static final String INVALID_LINK_CODE = "invalid_link_code";
     public static final String ACCOUNT_SUSPENDED = "account_suspended";
-    /**
-     * {@code coins.add}: the platform refused the payout. Your game's coin wallet may be short of coins,
-     * or this transaction id was already paid by an earlier call (the platform does not say which).
-     */
+    /** Coins: your game's own coin wallet does not hold enough. Nothing was paid; the same call works once it is topped up. */
+    public static final String INSUFFICIENT_GAME_BALANCE = "insufficient_game_balance";
+    /** Coins: the transaction id belongs to another payout (another player or amount). Only with ids of your own. */
+    public static final String TRANSACTION_ID_USED = "transaction_id_used";
+    /** Coins: the user id is not one of your game's players. */
+    public static final String UNKNOWN_PLAYER = "unknown_player";
+    /** {@code coins.add}: the platform refused the payout without saying why. Nothing was paid by this call. */
     public static final String ADD_COIN_REFUSED = "add_coin_refused";
 
     private final String operation;

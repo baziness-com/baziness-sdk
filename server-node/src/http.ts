@@ -46,6 +46,8 @@ export interface RequestSpec {
    * the platform certainly did not process them (429, 502, 503, connection refused).
    */
   idempotent: boolean;
+  /** The least time one attempt gets, for calls that do a lot of work; the whole call then gets twice that. */
+  minTimeoutMs?: number;
   /** Parse the body as JSON. Default true. */
   expectJson?: boolean;
   /** Set by the transport when an attempt's outcome was unknown (timeout, 500, 504) and the call was sent again. */
@@ -98,7 +100,10 @@ export class Transport {
     this.clientToken = supplier;
   }
 
-  async request<T>(spec: RequestSpec, deadlineAt = Date.now() + this.deadlineMs): Promise<T> {
+  async request<T>(
+    spec: RequestSpec,
+    deadlineAt = Date.now() + Math.max(this.deadlineMs, 2 * (spec.minTimeoutMs ?? 0)),
+  ): Promise<T> {
     if (this.breaker.isOpen(spec.operation)) {
       throw new BazinessError(`${spec.operation}: platform unavailable (circuit open)`, spec.operation);
     }
@@ -142,9 +147,9 @@ export class Transport {
         throw new BazinessError(`${spec.operation}: the platform sent invalid JSON`, spec.operation, answer.status);
       }
     }
-    const code = errorCode(answer.text);
+    const { code, detail } = errorOf(answer.text);
     throw new BazinessError(
-      `${spec.operation}: HTTP ${answer.status}${code ? ` (${code})` : ''}`,
+      `${spec.operation}: HTTP ${answer.status}${code ? ` (${detail ? `${code}: ${detail}` : code})` : ''}`,
       spec.operation,
       answer.status,
       code,
@@ -194,7 +199,7 @@ export class Transport {
       throw new BazinessError(`${spec.operation}: deadline exceeded`, spec.operation);
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.min(this.timeoutMs, remaining));
+    const timer = setTimeout(() => controller.abort(), Math.min(Math.max(this.timeoutMs, spec.minTimeoutMs ?? 0), remaining));
     timer.unref?.();
     try {
       const headers: Record<string, string> = { Accept: 'application/json', 'User-Agent': this.userAgent };
@@ -215,18 +220,19 @@ export class Transport {
   }
 }
 
-function errorCode(text: string): string | undefined {
-  if (!text) return undefined;
+/** The platform's error code, and the text beside it when that says more. */
+function errorOf(text: string): { code?: string; detail?: string } {
+  if (!text) return {};
   try {
-    const body = JSON.parse(text) as { error?: unknown; title?: unknown; message?: unknown };
-    for (const candidate of [body.error, body.message, body.title]) {
-      if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
-    }
+    const body = JSON.parse(text) as { code?: unknown; error?: unknown; title?: unknown; message?: unknown } | null;
+    const [code, detail] = [body?.code, body?.error, body?.message, body?.title]
+      .filter((candidate): candidate is string => typeof candidate === 'string' && candidate.trim() !== '')
+      .map((candidate) => candidate.trim());
+    return typeof body?.code === 'string' && detail !== code ? { code, detail } : { code };
   } catch {
     // Not JSON: a short plain-text body is the reason itself.
-    if (text.length <= 200) return text.trim() || undefined;
+    return text.length <= 200 ? { code: text.trim() || undefined } : {};
   }
-  return undefined;
 }
 
 function retryAfter(header: string | null): number | undefined {

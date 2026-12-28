@@ -26,9 +26,12 @@ export class BazinessError extends Error {
 export const ErrorCodes = Object.freeze({
   invalidLinkCode: 'invalid_link_code',
   accountSuspended: 'account_suspended',
-  /**
-   * `coins.add`: the platform refused the payout. Your game's coin wallet may be short of coins, or
-   * this transaction id was already paid by an earlier call (the platform does not say which).
-   */
+  /** Coins: your game's own coin wallet does not hold enough. Nothing was paid; the same call works once it is topped up. */
+  insufficientGameBalance: 'insufficient_game_balance',
+  /** Coins: the transaction id belongs to another payout (another player or amount). Only with ids of your own. */
+  transactionIdUsed: 'transaction_id_used',
+  /** Coins: the user id is not one of your game's players. */
+  unknownPlayer: 'unknown_player',
+  /** `coins.add`: the platform refused the payout without saying why. Nothing was paid by this call. */
   addCoinRefused: 'add_coin_refused',
 });

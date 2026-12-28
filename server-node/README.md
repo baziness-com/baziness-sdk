@@ -31,6 +31,50 @@ const bundleId = await baziness.offers.get(playerId);                    // your
 await baziness.close();                                                   // on shutdown
 ```
 
+## Coins
+
+```ts
+try {
+  await baziness.coins.add({ userId, amount: 50, grantKey: `match:${matchId}` });
+} catch (error) {
+  if (error instanceof BazinessError && error.code === ErrorCodes.insufficientGameBalance) alertTheTeam();
+  throw error; // nothing was paid: do not show the coins
+}
+```
+
+Sent again, the same payout never pays twice: it answers `alreadyCredited: true`. A refused payout throws, nothing was paid
+by the call, and the code says why:
+
+| Code | What it means |
+| --- | --- |
+| `insufficient_game_balance` | Your game's own coin wallet is short. The same call works once it is topped up. |
+| `unknown_player` | The user id is not one of your game's players. |
+| `transaction_id_used` | The transaction id belongs to another payout. Only possible with ids of your own. |
+| `add_coin_refused` | The platform did not say why. |
+
+**Many players at once**, e.g. the winners of a tournament, up to 500 in one call:
+
+```ts
+const { paidCount, results } = await baziness.coins.addMany(
+  winners.map((w) => ({ userId: w.userId, amount: w.prize, grantKey: `cup:${cupId}`, metadata: { rank: w.rank } })),
+);
+const refused = results.filter((r) => r.status === 'refused');   // r.reason says why
+```
+
+When your wallet cannot cover all of them, none is paid (`insufficient_game_balance`). A payout that can never be
+paid is refused in the results and the others are paid. When the call fails without an answer, call it again with
+the same payouts: those paid before answer `already_paid` and are not paid again.
+
+**Where a player's coins came from**, newest first:
+
+```ts
+const { items, totalPages } = await baziness.coins.history(userId, { page: 1, pageSize: 20 }); // direction: 'earned' | 'spent'
+// items: { change: 50, date, purpose: 'ClientAddResource', label, status: 'success', transactionId }
+```
+
+The history shows what happened in your game only, so it does not add up to the balance, which counts the
+player's other games too.
+
 ## The player's install campaign
 
 ```ts

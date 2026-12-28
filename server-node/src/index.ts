@@ -20,7 +20,15 @@ export type {
   VerifiedToken,
 } from './players.js';
 export { Coins, transactionIdFor } from './coins.js';
-export type { AddCoinsInput, AddCoinsResult } from './coins.js';
+export type {
+  AddCoinsInput,
+  AddCoinsResult,
+  AddManyCoinsResult,
+  CoinHistory,
+  CoinHistoryOptions,
+  CoinPayoutResult,
+  CoinTransaction,
+} from './coins.js';
 export { Pay } from './pay.js';
 export type { BazinessConsumedPayment, BazinessPayment } from './pay.js';
 export { Purchases } from './purchases.js';

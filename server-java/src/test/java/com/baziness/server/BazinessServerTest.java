@@ -8,6 +8,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -245,12 +247,8 @@ public final class BazinessServerTest {
                 long userId = baziness.players().signIn(new SignInRequest("d", "Web", "Direct")).userId;
                 Coins.AddResult paid = baziness.coins().add(userId, 50, "match:17", null);
                 equal(paid.credited, 50L);
-                try {
-                    baziness.coins().add(userId, 50, "match:17", null);
-                    check(false, "a later call for the same payout must be refused");
-                } catch (BazinessException e) {
-                    equal(e.code(), BazinessException.ADD_COIN_REFUSED);
-                }
+                Coins.AddResult again = baziness.coins().add(userId, 50, "match:17", null);
+                check(again.alreadyCredited && again.credited == null, "a later call for the same payout pays nothing: the player has the coins");
                 control("expire-client-tokens", "{}");
                 equal(baziness.coins().balance(userId), 50L);
             });
@@ -267,9 +265,99 @@ public final class BazinessServerTest {
                     baziness.coins().add(userId, 500, "tutorial", null);
                     check(false, "an uncovered payout must be refused");
                 } catch (BazinessException e) {
-                    equal(e.code(), BazinessException.ADD_COIN_REFUSED);
+                    equal(e.code(), BazinessException.INSUFFICIENT_GAME_BALANCE);
+                    check(e.getMessage().contains("wallet does not hold enough"), e.getMessage());
                 }
                 equal(baziness.coins().balance(userId), 50L);
+            });
+            test("says why a payout was refused", () -> {
+                Coins coins = sdk().coins();
+                long userId = sdk().players().signIn(new SignInRequest("d", "Web", "Direct")).userId;
+                coins.addWithTransactionId(userId, 50, "mine-1", null);
+                equal(codeOf(() -> coins.addWithTransactionId(userId, 60, "mine-1", null)), BazinessException.TRANSACTION_ID_USED);
+                equal(codeOf(() -> coins.add(1, 60, "x", null)), BazinessException.UNKNOWN_PLAYER);
+                // A platform that gives no reason (before 3.0).
+                control("fail", "{\"path\":\"/api/client/add-coin\",\"status\":400,\"times\":1,\"error\":\"add resource failed\"}");
+                equal(codeOf(() -> coins.add(userId, 5, "y", null)), BazinessException.ADD_COIN_REFUSED);
+                equal(coins.balance(userId), 50L);
+            });
+            test("pays many players at once and only once, all or nothing", () -> {
+                BazinessServer baziness = sdk();
+                Coins coins = baziness.coins();
+                List<Coins.Payout> payouts = new ArrayList<Coins.Payout>();
+                for (int i = 0; i < 3; i++) {
+                    long winner = baziness.players().signIn(new SignInRequest("winner-" + i, "Web", "Direct")).userId;
+                    payouts.add(new Coins.Payout(winner, 100 - i * 10, "cup:7").metadata(Collections.singletonMap("rank", i + 1)));
+                }
+                control("client-wallet", "{\"clientId\":12,\"balance\":200}");
+                equal(codeOf(() -> coins.addMany(payouts)), BazinessException.INSUFFICIENT_GAME_BALANCE);
+                equal(coins.balance(payouts.get(0).userId), 0L);
+
+                control("client-wallet", "{\"clientId\":12,\"balance\":1000}");
+                List<Coins.Payout> withStranger = new ArrayList<Coins.Payout>(payouts);
+                withStranger.add(new Coins.Payout(1, 5, "cup:7"));
+                Coins.AddManyResult first = coins.addMany(withStranger);
+                equal(first.paidCount, 3);
+                equal(first.paidAmount, 270L);
+                equal(first.results.get(0).status, Coins.PayoutStatus.PAID);
+                equal(first.results.get(0).transactionId, Coins.transactionIdFor(payouts.get(0).userId, 100, "cup:7"));
+                equal(first.results.get(3).status, Coins.PayoutStatus.REFUSED);
+                equal(first.results.get(3).reason, BazinessException.UNKNOWN_PLAYER);
+
+                Coins.AddManyResult again = coins.addMany(payouts);
+                equal(again.paidCount, 0);
+                equal(again.results.get(2).status, Coins.PayoutStatus.ALREADY_PAID);
+                equal(coins.balance(payouts.get(2).userId), 80L);
+
+                control("drop-after-credit", "{\"times\":1}");
+                Coins.AddManyResult lost = coins.addMany(Collections.singletonList(new Coins.Payout(payouts.get(0).userId, 7, "cup:8")));
+                equal(lost.results.get(0).status, Coins.PayoutStatus.ALREADY_PAID);
+                equal(coins.balance(payouts.get(0).userId), 107L);
+            });
+            test("checks a list of payouts before sending it", () -> {
+                Coins coins = sdk().coins();
+                equal(coins.addMany(new ArrayList<Coins.Payout>()).results.size(), 0);
+                refusesList("at most 500", () -> {
+                    List<Coins.Payout> tooMany = new ArrayList<Coins.Payout>();
+                    for (int i = 0; i <= 500; i++) {
+                        tooMany.add(new Coins.Payout(i, 1, "x"));
+                    }
+                    coins.addMany(tooMany);
+                });
+                refusesList("positive", () -> new Coins.Payout(1, 0, "x"));
+                refusesList("grantKey", () -> new Coins.Payout(1, 1, null));
+                refusesList("appears twice", () -> coins.addMany(Arrays.asList(new Coins.Payout(1, 1, "x"), new Coins.Payout(1, 1, "x"))));
+                try {
+                    StringBuilder longId = new StringBuilder();
+                    for (int i = 0; i < 61; i++) {
+                        longId.append('x');
+                    }
+                    coins.addMany(Collections.singletonList(Coins.Payout.withTransactionId(1, 1, longId.toString())));
+                    check(false, "the platform refuses a long id");
+                } catch (BazinessException e) {
+                    check(e.getMessage().contains("invalid_payouts: payout 1 needs"), e.getMessage());
+                }
+            });
+            test("shows where a player's coins came from", () -> {
+                BazinessServer baziness = sdk();
+                Coins coins = baziness.coins();
+                long userId = baziness.players().signIn(new SignInRequest("d", "Web", "Direct")).userId;
+                coins.add(userId, 50, "match:17", null);
+                coins.add(userId, 20, "match:18", null);
+                control("spend-coins", "{\"userId\":" + userId + ",\"amount\":30,\"label\":\"Gift card\"}");
+                Coins.History history = coins.history(userId, 1, 2, null);
+                equal(history.totalCount, 3);
+                equal(history.totalPages, 2);
+                equal(history.items.size(), 2);
+                equal(history.items.get(0).change, -30L);
+                equal(history.items.get(0).label, "Gift card");
+                equal(history.items.get(0).transactionId, null);
+                check(history.items.get(0).date.endsWith("Z"), history.items.get(0).date);
+                equal(history.items.get(1).purpose, "ClientAddResource");
+                equal(history.items.get(1).transactionId, Coins.transactionIdFor(userId, 20, "match:18"));
+                equal(coins.history(userId, 2, 1, Coins.Direction.EARNED).items.get(0).change, 50L);
+                equal(coins.history(userId, 1, 20, Coins.Direction.SPENT).items.size(), 1);
+                equal(coins.history(userId).items.size(), 3);
             });
             test("retries a 503 and a dropped connection on idempotent calls", () -> {
                 BazinessServer baziness = sdk();
@@ -468,6 +556,26 @@ public final class BazinessServerTest {
         if (!condition) {
             throw new AssertionError(what);
         }
+    }
+
+    /** The code of the BazinessException this throws. */
+    private static String codeOf(Check call) throws Exception {
+        try {
+            call.run();
+        } catch (BazinessException e) {
+            return e.code();
+        }
+        throw new AssertionError("expected a BazinessException");
+    }
+
+    private static void refusesList(String message, Check call) throws Exception {
+        try {
+            call.run();
+        } catch (IllegalArgumentException e) {
+            check(e.getMessage().contains(message), e.getMessage());
+            return;
+        }
+        throw new AssertionError("expected: " + message);
     }
 
     private static void equal(Object actual, Object expected) {
