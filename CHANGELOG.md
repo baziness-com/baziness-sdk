@@ -18,6 +18,8 @@ The project follows [Semantic Versioning](https://semver.org/).
   the latest and what an update brings.
 - **Server SDKs: `nationalCode` in the account data is always empty.** Baziness no longer shares its users'
   national ids with games. The field stays, deprecated, so your code keeps compiling; remove what reads it.
+- **.NET server SDK: a cancelled `Players.SessionAsync` always ends as cancelled**, also when the player's session
+  is already known.
 - No change in the web and Unity SDKs: they share one version.
 
 ## [2.9.0] - 2026-12-16

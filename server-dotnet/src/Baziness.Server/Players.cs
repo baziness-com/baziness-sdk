@@ -81,6 +81,8 @@ public sealed class Players
     /// </summary>
     public async Task<SignInResult> SessionAsync(long userId, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         lock (_gate)
         {
             if (_cache.TryGetValue(userId, out var node) && node.Value.AccessTokenExpiresAt - DateTimeOffset.UtcNow > MinTokenLife)

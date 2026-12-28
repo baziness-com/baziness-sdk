@@ -567,15 +567,29 @@ public class ServerTests(FakeHub hub) : IClassFixture<FakeHub>, IAsyncLifetime
     public async Task A_caller_can_cancel_without_failing_others_waiting_on_the_same_player()
     {
         var first = await hub.Sdk().Players.SignInAsync(Device);
+        // The 503 keeps their shared request waiting for its retry while one of them gives up.
+        var baziness = hub.Sdk(http: new HttpOptions { RetryBaseMs = 1000 });
+        await hub.Control("fail", new { path = $"/api/client/get-user-token/{first.UserId}", status = 503, times = 1 });
+        using var cancellation = new CancellationTokenSource();
+
+        var other = baziness.Players.SessionAsync(first.UserId);
+        var givesUp = baziness.Players.SessionAsync(first.UserId, cancellation.Token);
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givesUp);
+        Assert.Equal(first.UserId, (await other).UserId);
+    }
+
+    [Fact]
+    public async Task A_cancelled_call_ends_as_cancelled_even_when_the_answer_is_known()
+    {
         var baziness = hub.Sdk();
+        var player = await baziness.Players.SignInAsync(Device);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
 
-        var other = baziness.Players.SessionAsync(first.UserId);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => baziness.Players.SessionAsync(first.UserId, cancelled.Token));
-
-        Assert.Equal(first.UserId, (await other).UserId);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => baziness.Coins.BalanceAsync(first.UserId, cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => baziness.Players.SessionAsync(player.UserId, cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => baziness.Coins.BalanceAsync(player.UserId, cancelled.Token));
     }
 
     // ── Purchases and analytics ──
